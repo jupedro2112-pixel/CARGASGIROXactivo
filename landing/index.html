@@ -614,13 +614,16 @@
     // Meta al último clic → la próxima carga se acredita a ESA campaña. No crea
     // cuenta ni dispara registro. Solo si hay fbclid (o sea, vino de un anuncio).
     try {
+      // #241: también sin fbclid (TikTok, enlace directo): el server ahí SOLO anota el último
+      // acceso (URL + código) para los webhooks; el cambio de campaña sigue exigiendo el clic de Meta.
       var _hasClick = new URLSearchParams(location.search).get('fbclid');
-      if (_hasClick && signed && signed !== '1') {
+      if ((_hasClick || resolveCampaign()) && signed && signed !== '1') {
         fetch(API_BASE + '/api/landing/touch', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             username: signed, campaignCode: resolveCampaign(),
-            fbc: fbcFromUrl(), fbp: fbpFromCookieOrGen(), landingUrl: location.href
+            // fbc/fbp SOLO si este acceso trae un clic nuevo de Meta: sin eso el server no cambia la campaña (#241)
+            fbc: _hasClick ? fbcFromUrl() : undefined, fbp: _hasClick ? fbpFromCookieOrGen() : undefined, landingUrl: location.href
           })
         }).catch(function () {});
       }

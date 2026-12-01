@@ -489,6 +489,12 @@ const userSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  // #241 ÚLTIMO ACCESO POR CAMPAÑA (pedido del publicista PulWin, 2026-12-01; réplica #1169 de PICAROJAoficial): URL
+  // completa y código del último acceso REAL del jugador por un enlace de campaña (`lastTouchAt` = cuándo). INFORMATIVO:
+  // va en `attribution.last_touch_*` de los webhooks salientes. `lastTouchCode` NO decide el publicista: eso lo sigue
+  // haciendo solo `lastTouchCampaign` (que se setea únicamente cuando el acceso trae clic de Meta, como antes).
+  lastTouchUrl: { type: String, default: null },
+  lastTouchCode: { type: String, default: null, uppercase: true, trim: true },
   // True cuando el usuario se registró por el flujo rápido sin OTP de teléfono.
   // El authMiddleware NO bloquea (a diferencia de mustChangePassword): el
   // usuario puede usar todo normalmente excepto retirar. Los endpoints de

@@ -867,6 +867,97 @@ function _notifyVisit(reqUser, extra) {
   });
 }
 
+// #241 ÚLTIMO ACCESO POR CAMPAÑA (pedido del publicista PulWin, 2026-12-01). Un jugador YA registrado vuelve por un enlace
+// de campaña: se guarda ESE acceso (URL completa + fecha real + código) aparte del origen de alta, y los webhooks salientes lo
+// mandan en `attribution.last_touch_*`. Es INFORMATIVO: no crea cuentas, no toca las restricciones por dispositivo/IP, no cambia
+// `acquisitionCampaign` / `landingUrl`, ni qué cuenta como primera carga. (Réplica #1169 de PICAROJAoficial. Acá el publicista
+// de un jugador lo sigue decidiendo `lastTouchCampaign`, que SOLO escribe `/api/landing/touch` con clic de Meta: esto no lo toca.)
+// Un acceso "por campaña" = trae un código de campaña (que no sea el orgánico INGRESO) o parámetros de anuncio en la URL.
+const _TOUCH_MAX_AGE_MS = 60 * 24 * 60 * 60 * 1000;
+const _TOUCH_AD_PARAMS = ['fbclid', 'gclid', 'ttclid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+const _TOUCH_CODE_RE = /^[A-Z0-9_-]{3,40}$/;
+function _touchCode(v) {
+  const c = typeof v === 'string' ? v.toUpperCase().trim() : '';
+  return (_TOUCH_CODE_RE.test(c) && c !== 'INGRESO') ? c : '';
+}
+// ¿Es un acceso por campaña? Devuelve { url, code } o null. La URL tiene que MOSTRARLO: el código en la ruta (/CODIGO) o en
+// ?p= / ?campaign=, o un parámetro de anuncio. Un código que no figura en la URL NO alcanza (la PWA lo recuerda 60 días en una
+// cookie y lo reinyecta en cada apertura: contarlo movería la fecha sola). `trust` = la URL es la de la landing externa en ESTE
+// momento, que puede traer el código fijo adentro de la página: ahí sí vale el código aunque la URL no lo muestre.
+function _touchClean(url, code, trust) {
+  const raw = typeof url === 'string' ? url.trim() : '';
+  if (!raw || raw.length > 2000) return null;
+  let parsed = null;
+  try { parsed = new URL(raw); } catch (_) { return null; }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  const c = _touchCode(code);
+  const q = _touchCode(parsed.searchParams.get('p') || parsed.searchParams.get('campaign') || '');
+  let seg = '';
+  try {
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    const first = (parts[0] || '').toLowerCase();
+    seg = decodeURIComponent(((first === 'l' || first === 'landing') ? parts[1] : parts[0]) || '').toUpperCase(); // /CODIGO · /l/CODIGO · /landing/CODIGO
+  } catch (_) { seg = ''; }
+  const inUrl = !!c && (seg === c || q === c);
+  const hasAdParam = _TOUCH_AD_PARAMS.some((k) => { const v = parsed.searchParams.get(k); return !!(v && v.trim()); });
+  if (!inUrl && !q && !hasAdParam && !(trust && c)) return null;
+  return { url: raw, code: (inUrl ? c : (q || (trust ? c : ''))) || null, ad: hasAdParam, seg };
+}
+// Alta desde la LANDING externa: el acceso con el que se registró es también su último acceso por campaña ({} si no vino por
+// una). Las altas de la PWA NO lo usan: ahí la URL que llega es la primera guardada en el dispositivo (puede ser de otra
+// campaña); el acceso real lo avisa la propia app apenas hay sesión (`/api/attribution/touch`).
+function _signupTouch(landingUrl, campaignCode) {
+  const t = _touchClean(landingUrl, campaignCode, true);
+  return t ? { lastTouchUrl: t.url, lastTouchAt: new Date(), lastTouchCode: t.code } : {};
+}
+// `_touchClean` + lo que necesita la base: el código tiene que ser de una campaña que EXISTE (si no, queda la URL sola cuando por sí
+// misma muestra un anuncio), y un enlace por NOMBRE del publicista (/juan-perez, que el server resuelve a su campaña) vale como
+// enlace de esa campaña. Devuelve { url, code } o null.
+async function _touchResolve(url, code, trust) {
+  const c = _touchCode(code);
+  const _camp = async (k) => { try { return await Campaign.findOne({ code: k }).select('code publisher').lean(); } catch (_) { return null; } };
+  const camp = c ? await _camp(c) : null;
+  let t = _touchClean(url, camp ? c : '', trust);
+  if (camp && !trust && !(t && t.code === c)) {
+    const probe = t || _touchClean(url, c, true);
+    const slug = probe && probe.seg ? _slugifyPublisher(probe.seg) : '';
+    if (slug && slug === _slugifyPublisher(camp.publisher)) t = _touchClean(url, c, true);
+  }
+  if (!t) return null;
+  if (t.code && !(camp && t.code === c) && !(await _camp(t.code))) { // código leído de ?p= que no existe
+    if (!t.ad) return null;
+    t.code = null;
+  }
+  return { url: t.url, code: t.code };
+}
+// Guarda el acceso si es MÁS NUEVO que el que ya tiene (atómico: dos avisos cruzados no retroceden la fecha).
+// `ageMs` = hace cuánto fue el acceso según el navegador (relativo, así no depende de su reloj); se acota a 0..60 días.
+async function _noteLastTouch(userId, url, code, ageMs, trust) {
+  if (!userId) return { ok: false, reason: 'no_touch' };
+  const t = await _touchResolve(url, code, trust);
+  if (!t) return { ok: false, reason: 'no_touch' };
+  let age = Number(ageMs);
+  if (!Number.isFinite(age) || age < 0) age = 0;
+  if (age > _TOUCH_MAX_AGE_MS) return { ok: false, reason: 'too_old' };
+  const at = new Date(Date.now() - age);
+  const r = await User.updateOne(
+    { id: String(userId), role: 'user', $or: [{ lastTouchAt: null }, { lastTouchAt: { $lt: at } }] },
+    { $set: { lastTouchUrl: t.url, lastTouchAt: at, lastTouchCode: t.code } }
+  );
+  return { ok: true, updated: !!(r && (r.modifiedCount || r.nModified)) };
+}
+
+// Límite por IP propio (no gasta el cupo de ALTAS de la landing: los que vuelven no pueden dejar sin registro a los nuevos).
+const touchIpStore = new Map();
+const touchIpLimiter = createIpSmsLimiter(touchIpStore, 60 * 60 * 1000, Number(process.env.LANDING_TOUCH_MAX_PER_IP_HOUR || 60), 'Demasiados intentos. Probá de nuevo en un rato.', 'touch');
+setInterval(() => { // limpieza del respaldo en memoria (solo se usa sin Redis)
+  const cut = Date.now() - 60 * 60 * 1000;
+  for (const [ip, timestamps] of touchIpStore) {
+    const valid = timestamps.filter((ts) => ts > cut);
+    if (valid.length === 0) touchIpStore.delete(ip); else touchIpStore.set(ip, valid);
+  }
+}, 30 * 60 * 1000).unref();
+
 // Valida y normaliza un valor de cookie _fbc / _fbp de Meta antes de
 // persistirlo o reenviarlo a Conversions API. El formato real es
 // `fb.<subdomainIndex>.<creationTimeMs>.<payload>` (ej: fb.1.1747531860000.IwAR0...).
@@ -1449,7 +1540,7 @@ app.get('/:code', async (req, res, next) => {
 
     if (!campaign) return next();
 
-    const rendered = renderIndexHtml({ campaignCode: campaign.code });
+    const rendered = renderIndexHtml({ campaignCode: campaign.code, fresh: true }); // #241
     if (!rendered) return res.status(500).send('Error loading page');
     res.setHeader('Content-Type', 'text/html');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -6026,6 +6117,7 @@ app.post('/api/landing/signup', landingIpLimiter, async (req, res) => {
       metaFbc,
       metaFbp,
       landingUrl: (typeof landingUrl === 'string' && landingUrl.length <= 2000) ? landingUrl : null,
+      ..._signupTouch(landingUrl, normalizedCode), // #241 último acceso por campaña
       registrationIp: req.ip || req.socket?.remoteAddress || null,
       registrationUserAgent: (req.get('User-Agent') || '').slice(0, 500) || null
     });
@@ -6173,19 +6265,40 @@ app.post('/api/admin/meta-pixels/:n/test', authMiddleware, adminMiddleware, asyn
 // NO crea otra cuenta: actualiza su atribución de Meta y la campaña del último clic
 // (`lastTouchCampaign`, la lee `metaCapi.resolveEventScope` para los webhooks
 // salientes). Solo cuentas `user`; sin fbc válido no hay nada que aplicar.
-app.post('/api/landing/touch', landingIpLimiter, async (req, res) => {
+// #241 Último acceso por campaña desde la PWA CON SESIÓN (el jugador abrió un enlace de campaña ya logueado, o inició
+// sesión después de llegar). Solo escribe los campos informativos; no cambia el publicista ni la atribución de Meta.
+app.post('/api/attribution/touch', authMiddleware, async (req, res) => {
+  try {
+    if (!req.user || req.user.role !== 'user') return res.json({ ok: false, reason: 'not_player' });
+    const b = req.body || {};
+    res.json(await _noteLastTouch(req.user.userId, b.url, b.code, b.ageMs, false));
+  } catch (e) {
+    logger.warn(`[touch] falló: ${e.message}`);
+    res.status(500).json({ ok: false });
+  }
+});
+app.post('/api/landing/touch', touchIpLimiter, async (req, res) => { // #241: límite por IP propio (antes gastaba el cupo de ALTAS de la landing)
   try {
     const { username, fbc, fbp, campaignCode, landingUrl } = req.body || {};
     const uname = String(username || '').trim();
     const newFbc = sanitizeFbCookie(fbc);
     const newFbp = sanitizeFbCookie(fbp);
-    if (!uname || !newFbc) return res.json({ ok: false, reason: 'no_attribution' });
+    // #241: un acceso por campaña SIN clic de Meta (TikTok, enlace directo…) también se anota, pero SOLO en los campos
+    // informativos `lastTouchUrl/At/Code`. Lo de siempre (fbc, `lastTouchCampaign` = publicista, `landingUrl`) sigue
+    // exigiendo un fbc válido, igual que antes.
+    const touch = await _touchResolve(landingUrl, campaignCode, true); // código validado contra las campañas que existen
+    if (!uname || (!newFbc && !touch)) return res.json({ ok: false, reason: 'no_attribution' });
 
-    const set = { metaFbc: newFbc, lastTouchAt: new Date() };
-    if (newFbp) set.metaFbp = newFbp;
-    const code = String(campaignCode || '').toUpperCase().trim().slice(0, 40);
-    if (/^[A-Z0-9_-]{3,40}$/.test(code)) set.lastTouchCampaign = code;
-    if (typeof landingUrl === 'string' && landingUrl.length <= 2000) set.landingUrl = landingUrl;
+    const set = {};
+    if (newFbc) {
+      set.metaFbc = newFbc;
+      if (newFbp) set.metaFbp = newFbp;
+      const code = String(campaignCode || '').toUpperCase().trim().slice(0, 40);
+      if (/^[A-Z0-9_-]{3,40}$/.test(code)) set.lastTouchCampaign = code;
+      if (typeof landingUrl === 'string' && landingUrl.length <= 2000) set.landingUrl = landingUrl;
+    }
+    // Fecha + URL + código van SIEMPRE juntos (antes la fecha se movía sola con el fbc; nada la leía).
+    if (touch) { set.lastTouchAt = new Date(); set.lastTouchUrl = touch.url; set.lastTouchCode = touch.code; }
 
     const u = await findUserByUsernameCI(uname, { select: 'id role', lean: true });
     if (!u || u.role !== 'user') return res.json({ ok: false, reason: 'not_found' });
@@ -12629,7 +12742,14 @@ function renderIndexHtml(extras = {}) {
       .replace(/__META_PIXEL_ID_PLACEHOLDER__/g, pixelId)
       .replace(/__VIP_PUBLIC_BASE_URL_PLACEHOLDER__/g, getPublicBaseUrl());
   }
-  return _indexHtmlBase.replace(/__VIP_CAMPAIGN_CODE_PLACEHOLDER__/g, extras.campaignCode || '');
+  let out = _indexHtmlBase.replace(/__VIP_CAMPAIGN_CODE_PLACEHOLDER__/g, extras.campaignCode || '');
+  // #241: esta respuesta ES la de un enlace de campaña (/CODIGO o /nombre-del-publicista), no el código recordado por la cookie.
+  // La app lo usa para anotar el último acceso por campaña aunque el enlace sea por nombre (la ruta no muestra el código).
+  if (extras.fresh && extras.campaignCode) {
+    const mark = "window.__VIP_CAMPAIGN_CODE__ = '" + extras.campaignCode + "';";
+    out = out.replace(mark, mark + ' window.__VIP_CAMPAIGN_FRESH__ = true;');
+  }
+  return out;
 }
 
 app.get('/', async (req, res) => {

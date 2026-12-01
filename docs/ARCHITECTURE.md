@@ -812,6 +812,15 @@ puente rotan) y se saltean el `cors()` estricto global — ver el middleware ant
 `acquisitionCampaign` (first-touch) no se pisa. `metaCapi.resolveEventScope` lee
 `lastTouchCampaign` primero para elegir el publicista de los webhooks salientes.
 
+**Último acceso por campaña (#241, 2026-12-01, réplica #1169 de PICAROJAoficial):** `attribution.last_touch_url` / `last_touch_at` /
+`last_touch_campaign_code` = `User.lastTouchUrl` / `lastTouchAt` / `lastTouchCode`. Los escriben el alta de la landing (`_signupTouch`), la PWA
+con sesión (`campaign.js` → `POST /api/attribution/touch`) y `POST /api/landing/touch` (límite `touchIpLimiter`). Un acceso cuenta solo
+si la URL MUESTRA la campaña (`_touchClean` / `_touchResolve`; el código que la PWA recuerda en la cookie `vip_campaign` no cuenta). El
+enlace de campaña (`/:code`) se sirve con `window.__VIP_CAMPAIGN_FRESH__ = true` (no ponerlo en `/` ni en el catch-all); la app no cuenta
+recargas, volver atrás, ni el mismo clic de anuncio dos veces. Son INFORMATIVOS: el publicista lo sigue
+decidiendo solo `lastTouchCampaign`, que se escribe únicamente con fbc válido. La landing manda fbc/fbp solo si el acceso trae
+`fbclid`. Test: `node scripts/test-last-touch.js`.
+
 ### 4.11 Novedades del manual Partner API v1.11 (2026-08-13) — contexto, sin código
 
 (El PDF no está en este repo — si se consigue, guardarlo como

@@ -4,7 +4,63 @@
 > commit por commit está en `git log --oneline`. Esto captura decisiones, umbrales de
 > negocio y pendientes que NO se ven leyendo el código.
 >
-> **Última actualización: 2026-11-25**
+> **Última actualización: 2026-12-01**
+
+## Sesión 2026-12-01
+
+### 241. 🔗 Webhooks salientes: ÚLTIMO ACCESO POR CAMPAÑA (`attribution.last_touch_*`) — app v136 · admin-sw v74
+**Réplica de #1169 de PICAROJAoficial** (mismo día; allá está el detalle del pedido). **Pedido del publicista (PulWin, 2026-12-01):** en
+algunas cargas `user.source` les llega genérico o distinto del que tenían asociado al jugador y no las pueden atribuir (jugador que se
+registró por la campaña A y vuelve a cargar por un anuncio de la campaña B). Propusieron sumar en `attribution`: `last_touch_url`,
+`last_touch_at`, `last_touch_campaign_code` (null si no se identifica; la fecha cambia solo con un acceso real por campaña). El owner lo
+aprobó para este repo y PICAROJAoficial.
+
+**Cómo estaba ACÁ (distinto de PICAROJA):** ya existía un last-touch (#198): la landing externa, cuando vuelve un dispositivo con
+cuenta y trae `fbclid`, llama `POST /api/landing/touch`, que actualiza `metaFbc`, pisa `landingUrl` (= `user.source`) y setea
+`lastTouchCampaign` — y ese campo **SÍ cambia el publicista/campaña** del jugador en los webhooks (`metaCapi.resolveEventScope`). Sin
+`fbclid` (TikTok, enlace directo) no se anotaba nada, y desde la PWA tampoco. **Ese comportamiento NO se cambió.**
+
+**Qué se hizo**
+- `User.lastTouchUrl` y `lastTouchCode` (nuevos; `lastTouchAt` ya existía). Informativos: `lastTouchCode` NO decide el publicista.
+- server.js: `_touchClean` / `_signupTouch` / `_noteLastTouch` (iguales a PICAROJA: un acceso cuenta solo si la URL MUESTRA la campaña
+  — `/CODIGO`, `?p=`, o parámetro de anuncio —, salvo la URL actual de la landing externa; código validado en `Campaign`). `POST
+  /api/landing/touch`: con fbc válido hace lo de siempre **y además** guarda URL + código; sin fbc pero con acceso por campaña válido
+  guarda SOLO `lastTouchUrl/At/Code` (no toca `metaFbc`, `lastTouchCampaign` ni `landingUrl`). Cambios en esa ruta: límite por IP PROPIO
+  (`touchIpLimiter`, 60/h; antes gastaba el cupo de ALTAS de la landing, 8/h) y `lastTouchAt` se escribe solo junto con URL y código
+  (antes se movía con cualquier fbc; nada lo leía). Ruta nueva `POST /api/attribution/touch` (PWA con sesión). Solo el alta de la
+  landing deja su acceso; las de la PWA las avisa la app.
+- `landing/index.html`: avisa también sin `fbclid` si hay código de campaña, y **manda fbc/fbp solo si este acceso trae `fbclid`**
+  (`fbcFromUrl()` devuelve la cookie `_fbc` vieja: sin ese cuidado, una visita sin clic hubiera cambiado la campaña). **Hay que volver a
+  publicar la landing** donde esté alojada.
+- PWA `campaign.js`: `captureLastTouch` / `reportLastTouch` / `scheduleLastTouch` (igual que PICAROJA).
+- Webhook: los 3 campos en `attribution`; solo se informan si hay URL guardada (un `lastTouchAt` de antes de este cambio, sin URL, va
+  null). `_notify` re-lee al usuario si le pasaron un doc recortado. Ayuda del panel y ESPEC actualizadas.
+- Test: `node scripts/test-last-touch.js` (69 casos).
+- **Auditoría independiente, 3 rondas** (junto con PICAROJA). La 1ª frenó el despliegue: la PWA reinyecta el código desde la cookie
+  `vip_campaign` en cada apertura y el acceso se renovaba solo; el aviso de la landing gastaba el cupo de altas por IP; el alta de la PWA
+  guardaba una URL que podía ser de otra campaña; el código no se validaba. Corregido (lo de arriba ya es la versión corregida).
+  La 2ª encontró que una RECARGA seguía contando (la URL limpia conserva el `fbclid`) y borraba el código, y que los enlaces por nombre
+  del publicista (`/juan-perez`) nunca contaban. Corregido: la app ignora recargas / volver atrás / el mismo clic de anuncio / la misma
+  URL dentro de 30 min; el server marca la respuesta del enlace de campaña (`window.__VIP_CAMPAIGN_FRESH__`, solo en `/:code`) y
+  `_touchResolve` acepta el nombre del publicista de ESA campaña; el reintento del aviso sigue cada minuto pasado los 10 min.
+
+**A saber / límites**
+- La 3ª auditoría aprobó el despliegue y dejó casos de borde SIN arreglar (solo afectan a estos campos informativos): un enlace por
+  nombre (`/juan-perez`) o con barra final no se limpia de la barra de direcciones, así que reabrirlo más de 30 min después cuenta como
+  otro acceso; solo se recuerda el último clic de anuncio (reabrir desde el historial uno más viejo cuenta de nuevo); con `localStorage`
+  bloqueado no hay memoria para descartar repetidos; `/landing?c=CODIGO` solo cuenta si además trae parámetros de anuncio. El test no
+  prueba la marca `__VIP_CAMPAIGN_FRESH__` contra `index.html`: si se cambia el texto `window.__VIP_CAMPAIGN_CODE__ = '…';` de ahí, los
+  enlaces por nombre dejan de anotar el código sin que falle nada.
+- Recargar la landing externa en un dispositivo con cuenta cuenta como un acceso nuevo. El acceso pendiente es del DISPOSITIVO.
+- Alta desde la PWA: el evento `registro` sale con `last_touch_*` en null; la app lo avisa unos segundos después.
+- En este repo `campaign` / `publisher` del webhook pueden ser los del ÚLTIMO clic de Meta (comportamiento de antes, #198), y
+  `last_touch_campaign_code` puede diferir de `campaign` cuando el último acceso fue sin clic de Meta. Avisarle al publicista que en
+  CARGAS y en PICAROJA `campaign` no significa exactamente lo mismo.
+- Si el jugador no entra por el enlace (abre la app instalada y carga), va null. Jugadores existentes: null hasta que vuelvan por un enlace.
+- `/api/landing/touch` no tiene sesión (ya era así): quien conozca un usuario puede anotarle un acceso. No se amplió lo que esa ruta
+  puede cambiar sin fbc.
+- El destino del publicista tiene que tener tildado "atribución".
+- **NO probado** contra el receptor real ni en un navegador: solo tests en frío.
 
 ## Sesión 2026-11-25
 

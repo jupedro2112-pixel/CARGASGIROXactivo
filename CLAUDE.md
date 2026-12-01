@@ -318,6 +318,10 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   de su `fbAdsWebhook.notify` (fire-and-forget). El username de la landing y las altas del panel
   salen de `getUsernamePrefix()` (`Config['usernamePrefix']`): no hardcodear "gx"/"g1"/"girox".
   `GET /api/config/access` es público y lo piden el panel y la PWA al arrancar.
+  **Último acceso por campaña (#241):** `attribution.last_touch_*` sale de `User.lastTouchUrl/At/Code` (altas, `POST
+  /api/attribution/touch` con sesión, `POST /api/landing/touch`). Informativo: **`lastTouchCode` no decide el publicista; eso es solo
+  `lastTouchCampaign`, que `/api/landing/touch` escribe únicamente con fbc válido — no ampliar lo que esa ruta (sin sesión) cambia sin
+  fbc**, y en la landing no mandar fbc si el acceso no trae `fbclid`. Test: `node scripts/test-last-touch.js`.
 
 - **iPhone instalada CON SESIÓN (#207):** `GET /manifest.json` es una ruta dinámica (antes de
   `express.static`) que mete el token de instalación en `start_url` (`?instal=`); la PWA lo canjea
