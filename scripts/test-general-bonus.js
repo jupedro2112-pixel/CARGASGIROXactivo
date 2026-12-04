@@ -134,6 +134,14 @@ const t = (name, cond) => { if (cond) ok++; else { bad++; console.log('✗ ' + n
   reset(); pctx._lote = 1000;
   o = await pctx._pendingBonusFor(user, 10000);
   t('lote vigente menor: va el general', o.total === 2000 && o.generalOnly);
+  // #242b (B): carga manual con bono tipeado por el cajero ⇒ el lote no se reserva ⇒ no compite contra el general.
+  // Escenario de la auditoría: carga $10.000, general 20%, lote 25%, cajero $500 ⇒ va el general ($2.000), no solo los $500.
+  reset(); pctx._lote = 2500;
+  o = await pctx._pendingBonusFor(user, 10000, { loteEligible: false });
+  t('#242b lote NO reservable (cajero tipeó bono): no compite, va el general', o.total === 2000 && o.generalOnly);
+  reset(); pctx._lote = 2500;
+  o = await pctx._pendingBonusFor(user, 10000, { loteEligible: true });
+  t('#242b lote reservable y mayor: sigue ganando el lote', o.total === 0 && !o.generalOnly);
   reset(); pctx._gb = gbOn({ rolloverX: 3 });
   o = await pctx._pendingBonusFor(user, 10000);
   t('rollover propio permitido por la plataforma: mult = 3', o.mult === 3);
@@ -223,6 +231,22 @@ const t = (name, cond) => { if (cond) ok++; else { bad++; console.log('✗ ' + n
   t('el POST limita el tope', /capArs > 100000000\) return res\.status\(400\)/.test(src));
   t('las rutas del general van después de authMiddleware (TDZ)', src.indexOf("app.get('/api/admin/general-deposit-bonus'") > src.indexOf('const authMiddleware ='));
   t('"general" no es un flujo de bonusKind (nunca sale como wager)', !require(path.join(__dirname, '..', 'src', 'utils', 'bonusKind.js')).FLOWS.includes('general'));
+  // ---------- #242b correcciones de la auditoría ----------
+  const _postI = src.indexOf("app.post('/api/admin/general-deposit-bonus'");
+  const _post = src.slice(_postI, src.indexOf('\napp.', _postI + 10));
+  t('#242b (A) apagar corta ANTES de validar contra la plataforma', _post.indexOf('if (b.enabled !== true) {') > 0 && _post.indexOf('if (b.enabled !== true) {') < _post.indexOf('getPlatformConfig'));
+  t('#242b (A) apagar guarda enabled:false conservando la config vigente', /enabled: false, pct: cur\.pct, capArs: cur\.capArs, excessPct: cur\.excessPct, untilDate: cur\.untilDate \|\| null, rolloverX: cur\.rolloverX, maxBalanceArs: cur\.maxBalanceArs/.test(_post));
+  t('#242b (A) al prender, el rollover se valida con la lista fresca', /girox\.getPlatformConfig\(\{ force: true \}\)/.test(_post));
+  t('#242b (B) carga manual: el lote solo compite si se puede reservar', /opts && opts\.loteEligible === false/.test(pend) && /_pendingBonusFor\(user, amount, \{ loteEligible: !\(parseFloat\(bonus\) > 0\) \}\)/.test(dep));
+  t('#242b (B) la carga del banco no pasa loteEligible (ahí el lote sí se reserva)', /_hgPend = await _pendingBonusFor\(user, amount\);/.test(hg));
+  const _hgCatch = hg.slice(hg.indexOf('carga OK pero falló paso posterior'));
+  t('#242b (C) acreditada con error local: el movimiento queda acreditado con aviso (nunca needs_review / error)', /matchStatus: \{ \$in: \['claiming', 'pending'\] \} \}/.test(_hgCatch) && /matchStatus: assign \? 'manual_charged' : 'auto_charged'.*chargeError: `ACREDITADA en la plataforma/.test(_hgCatch) && !/matchStatus: 'needs_review'|matchStatus: 'error'/.test(_hgCatch.slice(0, _hgCatch.indexOf('} else {'))));
+  t('#242b (C) nota interna "NO la cargues de nuevo"', /NO la cargues de nuevo/.test(_hgCatch));
+  const _close = fs.readFileSync(path.join(__dirname, '..', 'src', 'services', 'bankCloseService.js'), 'utf8');
+  t('#242b (C) el cierre diario marca la carga acreditada sin registro local', /!m\.transactionId && \/\^ACREDITADA en la plataforma\//.test(_close));
+  t('#242b (D) duplicado dudoso con bono informado: deja la Bonificación marcada (sin filas dobles)', /kind: 'dup_reported'/.test(hg) && /reportedByPlatformDuplicate: true/.test(hg) && /Transaction\.exists\(\{ type: 'bonus', transactionId: _hgTransferId/.test(hg) && hg.indexOf("kind: 'dup_reported'") > hg.indexOf('if (_hgDupUnsure) {') && hg.indexOf("kind: 'dup_reported'") < hg.indexOf('} else if (_hgWg) {'));
+  t('#242b (D) _recordAppliedBonusTx conoce dup_reported', /dup_reported: +\{ source: 'bono_informado_en_carga_repetida'/.test(src));
+  t('#242b (D) comentario del publicista corregido (no "sigue vivo")', /El de 1ª carga por PUBLICISTA NO\s*\n?\s*\/\/ sigue vivo/.test(settle));
   const dups = (src.match(/^(async )?function [A-Za-z0-9_$]+/gm) || []).map((s) => s.split(' ').pop());
   t('ninguna función declarada dos veces en server.js', new Set(dups).size === dups.length);
   // panel

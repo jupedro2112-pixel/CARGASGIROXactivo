@@ -257,7 +257,8 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   (`out.generalOnly`, `out.mult`); `_settlePendingBonuses` corta ahí y no consume nada más. Una fuente nueva de % en la carga se suma ANTES
   de ese bloque. En la carga manual, un efecto nuevo de "la carga salió con bono" (como marcar una promo usada) tiene que saltearse con
   `_autoBonus && _pend.generalOnly`, y lo que decida el bono usa `_pendUse` (no `_pend`). El monto respeta `bonus.fixed_min/max` de 1girox y
-  sale siempre como bono NORMAL (no es flujo de `bonusKind`). Test: `node scripts/test-general-bonus.js`.
+  sale siempre como bono NORMAL (no es flujo de `bonusKind`). Un llamador que NO vaya a reservar el lote pasa `{ loteEligible:false }` a
+  `_pendingBonusFor` (#242b). Apagar el bono (POST con `enabled` ≠ true) nunca valida contra la plataforma. Test: `node scripts/test-general-bonus.js`.
 - **Funciones replicadas de PICA ROJA (#208, 2026-10-26):** TODAS arrancan APAGADAS y se prenden desde COMANDOS →
   "🧩 Funciones" (`src/services/featureFlags.js`, `Config['features']`). Toda ruta/cron de Datos IA, Alertas de
   estafa, Centro de avisos, piloto automático e historias tiene que consultar `featureFlags.isOn(...)`; un ítem nuevo

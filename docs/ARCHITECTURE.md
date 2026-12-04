@@ -1384,6 +1384,17 @@ decidiendo solo `lastTouchCampaign`, que se escribe únicamente con fbc válido.
   (wager) de esa carga, no liquida lote ni pendientes (siguen vivos) y deja un aviso para revisar. `charged = true` se marca apenas la
   plataforma confirma la carga. ⚠️ Decisiones del owner (BUFFALOGIROX, 2026-12-04): un general con rollover sobre un bono activo PISA el
   anterior (lo hace la plataforma) y el general se aplica a toda carga manual, también las "sin transferencia".
+  **Correcciones de la auditoría (#242b):** (A) el POST con `enabled !== true` guarda `enabled:false` conservando la config vigente y
+  NO valida nada (apagar nunca falla); al prender, el rollover propio se valida con `getPlatformConfig({ force: true })`. (B)
+  `_pendingBonusFor(user, monto, { loteEligible })`: con `loteEligible === false` no mira `_peekAutoPromoAmount`; la carga manual pasa
+  `false` cuando el cajero tipeó un bono (ahí el lote no se reserva). La del banco no lo pasa. (C) en `hgcashAutoCarga`, un error
+  DESPUÉS de que la plataforma confirmó (`charged`) deja el movimiento `auto_charged`/`manual_charged` con `chargeError`
+  "ACREDITADA en la plataforma, pero falló el registro local…" (nunca `needs_review`/`error`, que se pueden volver a asignar y cargar),
+  suelta un `transactionId` que apunte a una Transaction inexistente, marca el comprobante como usado y emite la nota interna "NO la
+  cargues de nuevo"; el cierre diario (`bankCloseService`) la lista como `ambiguo` (acreditada sin `transactionId` y con ese texto).
+  (D) en el duplicado dudoso con bono informado se registra la Bonificación de ese monto (`_recordAppliedBonusTx` kind `dup_reported`,
+  `metadata.source 'bono_informado_en_carga_repetida'`, `reportedByPlatformDuplicate:true`), salvo que ya exista una Bonificación
+  aplicada con el mismo `transfer_id`.
 - **Link de acceso de un solo uso** (2026-08-03): el admin general o un DEPOSITOR
   generan `?acceso=<token>` para un cliente (`POST /api/admin/users/:userId/access-link`,
   también desde el alta del panel; regenerar pisa el anterior). En `User` vive SOLO

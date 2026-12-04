@@ -187,6 +187,14 @@ async function computeDailyClose(dayKey, opts = {}) {
     push({ type: 'ambiguo', refType: 'movement', refId: m.movementId, amount: m.amount, userId: m.matchedUserId, username: m.matchedUsername, at: m.createdAt,
       detail: `Carga automática de $${Number(m.amount || 0).toLocaleString('es-AR')} a @${m.matchedUsername || '?'} quedó AMBIGUA (verificar si entró en 1girox)` });
   }
+  // #242b: carga del banco ACREDITADA en la plataforma cuyo registro local falló después (hgcashAutoCarga la deja
+  // auto_charged/manual_charged sin transactionId y con chargeError "ACREDITADA…"): la plata entró pero falta la Transaction
+  // y quizá algún bono. NO se vuelve a cargar: se revisa a mano.
+  const chargedNoLocal = inCharged.filter(m => !m.transactionId && /^ACREDITADA en la plataforma/.test(String(m.chargeError || '')));
+  for (const m of chargedNoLocal) {
+    push({ type: 'ambiguo', refType: 'movement', refId: m.movementId, amount: m.amount, userId: m.matchedUserId, username: m.matchedUsername, at: m.createdAt,
+      detail: `Carga de $${Number(m.amount || 0).toLocaleString('es-AR')} a @${m.matchedUsername || '?'} ACREDITADA en la plataforma sin registro local (no cargar de nuevo: revisar Transacción y bonos)` });
+  }
   const ambSpins = await DailyRouletteSpin.find({ creditError: { $regex: '^VERIFICAR' }, spunAt: { $gte: start, $lt: end } }).lean().catch(() => []);
   for (const sp of ambSpins) {
     push({ type: 'ambiguo', refType: 'roulette', refId: String(sp._id), amount: sp.prizeARS || null, userId: sp.userId, username: sp.username, at: sp.spunAt,

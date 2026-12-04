@@ -57,6 +57,33 @@ llamadores) y todos los demás `scripts/test-*.js`.
 la vez, "va el mayor" no mira el lote; dos transferencias simultáneas del mismo cliente leen el mismo saldo previo; no hay red "reintentar
 sin bono" si igual llega un `bonus_out_of_range`; la PWA no muestra cartel del bono general (el cliente lo ve en el mensaje de la carga).
 
+### 242b. 🔧 Bono general de carga: correcciones de la auditoría independiente (réplica #270c de BUFFALOGIROX + hallazgos propios)
+La auditoría del #242 pasó; se aplican sus hallazgos (los A–C son los mismos que BUFFALOGIROX corrigió en 649cd8d).
+- **A. Apagar nunca falla.** `POST /api/admin/general-deposit-bonus` con `enabled !== true` guarda `enabled:false` conservando la config
+  vigente y corta ahí, sin validar nada contra la plataforma (antes, con 1girox caído o un valor viejo inconsistente daba 400 y el bono
+  seguía regalando plata). Al prender, el rollover propio se valida con `getPlatformConfig({ force: true })` (lista fresca, no la copia de
+  hasta 10 min).
+- **B. El lote solo compite si se puede reservar.** En la carga manual con bono tipeado por el cajero el lote no se reserva, pero igual se
+  comparaba contra el general: carga $10.000, general 20%, lote 25%, cajero $500 ⇒ el cliente recibía solo $500. Ahora la carga manual pasa
+  `{ loteEligible: !(parseFloat(bonus) > 0) }` a `_pendingBonusFor` y con `false` no se consulta `_peekAutoPromoAmount` ⇒ va el general ($2.000).
+- **C. Carga del banco acreditada con error local.** Con `charged` marcado apenas la plataforma confirma, un error posterior dejaba el
+  `BankMovement` en `claiming` para siempre, sin Transaction y sin aviso. Ahora queda `auto_charged` (o `manual_charged` si era asignada) con
+  `chargeError` "ACREDITADA en la plataforma, pero falló el registro local…" — NO `needs_review`, que se puede volver a asignar y cargar
+  desde la bandeja —, se suelta un `transactionId` que apunte a una Transaction que no llegó a crearse, el comprobante queda usado y sale la
+  nota interna "NO la cargues de nuevo". **Adaptación:** acá el cierre diario no miraba las acreditadas sin `transactionId`, así que se le
+  sumó la regla: `bankCloseService` las lista como `ambiguo` ("ACREDITADA en la plataforma sin registro local").
+- **D1. Duplicado dudoso con bono informado** (`_known > 0`): la carga ya quedaba con `Transaction.bonus = _known` pero sin Bonificación.
+  Ahora se crea la Bonificación de ese monto (`_recordAppliedBonusTx` kind nuevo `dup_reported`, `metadata.source
+  'bono_informado_en_carga_repetida'`, `reportedByPlatformDuplicate:true`, sin %, sin liquidar pendientes). Para no dejar filas dobles no se
+  crea si ya hay una Bonificación aplicada con el mismo `transfer_id` de la plataforma. El panel la etiqueta por el nombre del source
+  ("bono informado en carga repetida"): no se tocó admin.js (sin bump de versión).
+- **D2.** Comentario de `_settlePendingBonuses` corregido: el bono de 1ª carga por PUBLICISTA no "sigue vivo" si el general le gana (se
+  resuelve exigiendo "sin cargas previas", así que se pierde, igual que el de 1ª carga en BUFFALOGIROX).
+
+**Validado:** `node --check` (server.js, bankCloseService.js, test), `scripts/check-tdz.js`, sin funciones duplicadas, todos los
+`scripts/test-*.js` (test-general-bonus.js: 84 OK, con 13 nuevos para A–D, dos de ellos corriendo `_pendingBonusFor` con `loteEligible`).
+**NO probado:** contra 1girox ni con una carga real; el caso C (error de base después de acreditar) solo por lectura de código.
+
 ## Sesión 2026-12-01
 
 ### 241. 🔗 Webhooks salientes: ÚLTIMO ACCESO POR CAMPAÑA (`attribution.last_touch_*`) — app v136 · admin-sw v74
