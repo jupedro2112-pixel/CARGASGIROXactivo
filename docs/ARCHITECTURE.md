@@ -5,7 +5,8 @@
 > verdad y este doc puede quedar viejo. Si encontrás algo desactualizado acá, corregilo
 > (regla permanente en CLAUDE.md: este doc se actualiza junto con WORKLOG.md).
 >
-> Última actualización: **2026-11-22** — **Retiros: candado anti pago doble, alerta de pagos por fuera de la app, comprobante Finpro y
+> Última actualización: **2026-12-04** — **Bono general de carga (#242, réplica #267/#268/#270 de BUFFALOGIROX)**: un % en TODAS las cargas
+> hasta una fecha, va el mayor (§5, "Bono general de carga"). Antes: **2026-11-22** — **Retiros: candado anti pago doble, alerta de pagos por fuera de la app, comprobante Finpro y
 > estado VERIFICANDO (#232–#234, réplica #219–#221 de AUTOREEMBOLSOSjygactivo)**: ver las secciones del final ("Candado anti pago doble…").
 > Antes: **2026-11-20** — **BANCOS como AUTOREEMBOLSOSjygactivo (#230)**: Finpro hasta 3 cuentas (`Config['finproAccounts']`,
 > migra sola la cuenta única a `f1`), 3ª llave `Config['bankShown']` (qué cuenta ve el cliente), rotación automática (`Config['bankRotation']`),
@@ -1355,6 +1356,34 @@ decidiendo solo `lastTouchCampaign`, que se escribe únicamente con fbc válido.
   `metadata.source 'publisher_first_bonus'` (`appliedOnDeposit`) + nota 🤝; línea al cliente
   `/sys_publisher_first_bonus` (`_publisherFirstBonusClientLine`). Staff ve `user.publisherFirstBonus`
   en `GET /api/users/:id` (banner del chat + sugerencia de Depositar).
+- **Bono general de carga (#242, réplica #267/#268/#270/#270b de BUFFALOGIROX, 2026-12-04):** `Config['generalDepositBonus'] =
+  { enabled, pct, capArs, excessPct, untilDate, rolloverX, maxBalanceArs }` → `getGeneralDepositBonusConfig()` (sin cache; `active` =
+  prendido + % > 0 + antes del fin del día `untilDate` en hora argentina, `_generalBonusUntilMs`). Default APAGADO; para activarlo la
+  fecha de fin es obligatoria (máx. ~3 meses) y se apaga sola. Tarjeta "🎉 Bono general de carga" en COMANDOS; `GET/POST
+  /api/admin/general-deposit-bonus` (GET cualquier staff de `adminMiddleware`, POST solo `role 'admin'`; el POST valida el rollover
+  propio contra `bonus.multipliers` de la plataforma y si no la puede consultar no guarda).
+  Se evalúa al FINAL de `_pendingBonusFor(user, monto)`: `computeInstallBonus(monto, cfg)` (pct hasta `capArs`, `excessPct` sobre el
+  resto) → ajuste a `bonus.fixed_min/fixed_max` de `girox.getPlatformConfig()` (debajo del mínimo ⇒ sin general; arriba del máximo ⇒
+  recorte; `out.generalRangeNote`: un bono fuera de rango hace que 1girox rechace la carga ENTERA) → si es MAYOR que la suma de
+  pendientes (publicista, instalar, ruleta, historia) y, sin pendientes, que `_peekAutoPromoAmount` (el % de un lote vigente, sin
+  reservarlo) → con `maxBalanceArs` > 0 lee el saldo fresco (`girox.getUserBalance(u,{fresh:true})`, una lectura, tope
+  `GENERAL_BONUS_BALANCE_TIMEOUT_MS` = 3 s): saldo ≥ tope ⇒ sin general (`out.generalSkippedNote`); sin respuesta ⇒ va igual sin revisar
+  (`out.generalUncheckedNote`) → deja `parts = [{kind:'general'}]`, `generalOnly:true` y `mult` (rollover propio si la plataforma lo
+  permite hoy, si no null = el general). Empate ⇒ queda lo de antes. Las notas internas las emite cada llamador con la carga ya acreditada.
+  **Siempre bono NORMAL adjunto al depósito:** `'general'` no es un flujo de `bonusKind` (`_wagerPlanFor` devuelve null).
+  `_settlePendingBonuses` con una parte `'general'` en `ctx.parts` registra la Bonificación (`_recordAppliedBonusTx` kind
+  `general_deposit`, `metadata.source 'general_deposit_bonus'`) y vuelve `['general']` SIN consumir otros pendientes.
+  **Carga manual (`/api/admin/deposit`):** `_genYield` = el cajero puso a mano un bono MAYOR que el general ⇒ `_pendUse` vacío: va el del
+  cajero (normal o wager) y no se llama al settle (los pendientes siguen vivos); si no, `_pendUse = _pend` y el general pisa al del
+  cajero como cualquier pendiente. Con el general aplicado (`_autoBonus && _pend.generalOnly`) no se marca usada la promo del cliente
+  (`PromoBonus`) ni el premio del fueguito. Rollover propio ⇒ `bonusMultiplier: _genMult` + `ignoreGlobalRollover:true` y
+  `_rolloverNoteText(_genMult)` en el mensaje. **Carga del banco (`hgcashAutoCarga`, hgcash y Finpro):** igual con `_hgPend.mult`;
+  multicuenta (`_dupBank`) no llama a `_pendingBonusFor` ⇒ sin general. Un resultado `duplicate` (la transferencia ya había entrado en un
+  intento anterior) liquida normal solo si `result.data.wagering.bonus` informa el MISMO bono adjunto que el calculado ahora, o si ahora no
+  hay bono adjunto y no informa ninguno; si difiere o no lo informa (`_hgDupUnsure`) registra el informado (o $0), no da el promocional
+  (wager) de esa carga, no liquida lote ni pendientes (siguen vivos) y deja un aviso para revisar. `charged = true` se marca apenas la
+  plataforma confirma la carga. ⚠️ Decisiones del owner (BUFFALOGIROX, 2026-12-04): un general con rollover sobre un bono activo PISA el
+  anterior (lo hace la plataforma) y el general se aplica a toda carga manual, también las "sin transferencia".
 - **Link de acceso de un solo uso** (2026-08-03): el admin general o un DEPOSITOR
   generan `?acceso=<token>` para un cliente (`POST /api/admin/users/:userId/access-link`,
   también desde el alta del panel; regenerar pisa el anterior). En `User` vive SOLO

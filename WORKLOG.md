@@ -4,7 +4,58 @@
 > commit por commit está en `git log --oneline`. Esto captura decisiones, umbrales de
 > negocio y pendientes que NO se ven leyendo el código.
 >
-> **Última actualización: 2026-12-01**
+> **Última actualización: 2026-12-04**
+
+## Sesión 2026-12-04
+
+### 242. 🎉 Bono general de carga: un % en TODAS las cargas hasta una fecha, va el mayor — admin-sw v75
+**Réplica de #267/#268/#270/#270b de BUFFALOGIROX** (allá está el pedido del owner: "dar un 20% en todas las cargas hasta el 30 sin que
+se tenga que cargar manual; si tiene varios bonos, el mayor; tope de plata por carga y un % para el resto; rollover configurable y, si
+no se toca, el general"; después "que no le dé bono si ya tiene cierto saldo"). Se replicó la versión YA AUDITADA (dos auditorías allá).
+
+**Qué se hizo**
+- `Config['generalDepositBonus'] = { enabled, pct, capArs, excessPct, untilDate, rolloverX, maxBalanceArs }`
+  (`getGeneralDepositBonusConfig`). Default APAGADO; para activarlo la fecha de fin es obligatoria (vale hasta las 23:59:59 ART de ese día,
+  máximo ~3 meses) y se apaga sola. Tarjeta "🎉 Bono general de carga" en COMANDOS (debajo de "📲 Bono por instalar la app");
+  `GET/POST /api/admin/general-deposit-bonus` (POST solo admin general; valida el rollover propio contra la plataforma).
+- Entra al final de `_pendingBonusFor` (carga manual y carga automática del banco, hgcash y Finpro): **va EL MAYOR**. Si supera a la suma
+  de los pendientes (1ª carga del publicista, instalar la app, ruleta, historia) — o, sin pendientes, al % de un lote vigente
+  (`_peekAutoPromoAmount`, no reserva nada) — los reemplaza por `{ kind:'general' }`. Empate ⇒ queda lo que había.
+  `_settlePendingBonuses` corta en `'general'`: deja la Bonificación (`metadata.source 'general_deposit_bonus'`, etiqueta "🎉 bono general
+  de carga" en Transacciones) y NO consume ningún otro pendiente.
+- Monto ajustado a `bonus.fixed_min/fixed_max` de 1girox (fuera de rango la plataforma rechaza la carga ENTERA): debajo del mínimo ⇒ sin
+  general; arriba del máximo ⇒ recorte al máximo; nota interna en los dos casos.
+- Saldo máximo (`maxBalanceArs`, 0 = no mirar): si el cliente ya tiene ese saldo o más antes de la carga, va sin general (nota interna).
+  Lectura fresca con tope de 3 s: si no responde a tiempo, la carga va CON el general y queda la nota "sin revisar el saldo".
+- Rollover: vacío = el general de los bonos de carga; con número, viaja como `bonusMultiplier` + `ignoreGlobalRollover:true` (solo si la
+  plataforma lo permite en ese momento; si no, sale con el general) y el mensaje al cliente informa ESE rollover.
+- Carga manual: un bono MAYOR puesto a mano por el cajero no se pisa (y entonces no se consumen los pendientes del cliente); con el general
+  aplicado no se marca usada la promo "% en tu próxima carga" ni el premio del fueguito.
+- Carga del banco: un reintento que 1girox devuelve como `duplicate` liquida normal si informa el MISMO bono; si no (o no lo informa), no
+  liquida nada, no da el wager de esa carga y deja un aviso para revisar. `charged = true` se marca apenas la plataforma confirma la carga.
+
+**Diferencias / adaptaciones respecto de BUFFALOGIROX**
+- Acá no existen el bono de 1ª carga general (`first_deposit`), la oferta de 2ª carga ni "🚫 sin bonos automáticos" (`noAutoBonus`, #243
+  de allá); sí existe el bono de 1ª carga por PUBLICISTA (`publisher`), que compite con el general como cualquier pendiente. Si es menor,
+  se pierde igual que allá el de 1ª carga (la carga siguiente ya no es la primera).
+- No hay equipos: el POST se limita con `req.user.role !== 'admin'` (allá además `req.user.team`). No hay `STAFF_SECTION_API`.
+- **Bono WAGER (#226/#227, solo acá):** el general SIEMPRE sale como bono normal adjunto (`'general'` no es flujo de `bonusKind`, así que
+  `_wagerPlanFor` devuelve null). En la carga manual, la decisión del bono pasa por `_pendUse` (vacío si el cajero puso un bono mayor que el
+  general): así el wager elegido a mano por el cajero sigue funcionando cuando su monto supera al general (si no, va el general, igual que con
+  cualquier pendiente). En el duplicado dudoso de la carga del banco tampoco se da el promocional de esa carga (sus bonos siguen pendientes).
+- Duplicado: sin bono adjunto ahora y sin bono informado por la plataforma se toma como "mismo bono" (camino normal) para que el
+  promocional de esa carga — idempotente por `vip-hgw-*` — se siga dando; allá eso caía en el camino "dudoso" con aviso.
+- El `charged = true` temprano (#270b) se puso ANTES del promocional (wager) de la carga del banco.
+
+**Validado:** `node --check` (server.js, admin.js, admin-sw.js, test), `scripts/check-tdz.js`, sin funciones duplicadas,
+`scripts/test-general-bonus.js` (71 OK: fecha/cálculo en frío, `getGeneralDepositBonusConfig`, `_pendingBonusFor` y `_settlePendingBonuses`
+corridos con dobles — va el mayor, lote, saldo máximo con tope de 3 s, límites de bono, rollover propio —, y los candados de los dos
+llamadores) y todos los demás `scripts/test-*.js`.
+**NO probado:** contra 1girox ni con una carga real (manual ni del banco), el panel en un navegador, ni si `wagering.bonus` viene en un
+`duplicate` (y con qué nombre de campo: se aceptan `amount` y `bonus_amount`). **Pendiente: auditoría independiente antes de subir.**
+**Límites (heredados):** la carga manual no revisa multicuenta (el general lo recibe cualquier cliente); con pendientes Y un lote vigente a
+la vez, "va el mayor" no mira el lote; dos transferencias simultáneas del mismo cliente leen el mismo saldo previo; no hay red "reintentar
+sin bono" si igual llega un `bonus_out_of_range`; la PWA no muestra cartel del bono general (el cliente lo ve en el mensaje de la carga).
 
 ## Sesión 2026-12-01
 

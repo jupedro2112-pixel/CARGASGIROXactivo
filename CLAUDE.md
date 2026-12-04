@@ -252,6 +252,12 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   — no hay estado pending. Entra como parte `publisher` de `_pendingBonusFor` y EXCLUYE al bono por
   instalar en esa carga; `_settlePendingBonuses` recibe `ctx.parts` y solo marca usado lo que entró.
   Nada hardcodeado (kommo1/50%/$20k/20%/fecha salen del panel).
+- **Bono general de carga (#242, réplica #267/#268/#270 de BUFFALOGIROX):** `Config['generalDepositBonus']` (COMANDOS, con fecha de fin
+  obligatoria, se apaga sola) entra al FINAL de `_pendingBonusFor` como `kind:'general'` y **reemplaza** a los demás si es mayor
+  (`out.generalOnly`, `out.mult`); `_settlePendingBonuses` corta ahí y no consume nada más. Una fuente nueva de % en la carga se suma ANTES
+  de ese bloque. En la carga manual, un efecto nuevo de "la carga salió con bono" (como marcar una promo usada) tiene que saltearse con
+  `_autoBonus && _pend.generalOnly`, y lo que decida el bono usa `_pendUse` (no `_pend`). El monto respeta `bonus.fixed_min/max` de 1girox y
+  sale siempre como bono NORMAL (no es flujo de `bonusKind`). Test: `node scripts/test-general-bonus.js`.
 - **Funciones replicadas de PICA ROJA (#208, 2026-10-26):** TODAS arrancan APAGADAS y se prenden desde COMANDOS →
   "🧩 Funciones" (`src/services/featureFlags.js`, `Config['features']`). Toda ruta/cron de Datos IA, Alertas de
   estafa, Centro de avisos, piloto automático e historias tiene que consultar `featureFlags.isOn(...)`; un ítem nuevo
