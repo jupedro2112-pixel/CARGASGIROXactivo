@@ -28920,7 +28920,7 @@ async function _ourHolderNames() {
     const cbu = (await getConfig('cbu', null)) || {};
     if (cbu.titular) names.push(cbu.titular);
     for (const a of (_hgAccounts || [])) { if (a.titular) names.push(a.titular); if (a.accountName) names.push(a.accountName); }
-    for (const a of (_fpAccounts || [])) { if (a.titular) names.push(a.titular); const h = _fpHolderOf(a); if (h) names.push(h); }
+    for (const a of _fpList()) { if (a.titular) names.push(a.titular); const h = _fpHolderOf(a); if (h) names.push(h); }
   } catch (e) { logger.warn(`[sorteos] no se pudieron leer nuestros titulares: ${e.message}`); }
   const uniq = Array.from(new Set(names.map(n => String(n || '').trim()).filter(n => n.length >= 3)));
   _ourHoldersCache = { at: Date.now(), names: uniq };
