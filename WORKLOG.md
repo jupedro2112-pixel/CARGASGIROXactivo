@@ -84,6 +84,75 @@ La auditoría del #242 pasó; se aplican sus hallazgos (los A–C son los mismos
 `scripts/test-*.js` (test-general-bonus.js: 84 OK, con 13 nuevos para A–D, dos de ellos corriendo `_pendingBonusFor` con `loteEligible`).
 **NO probado:** contra 1girox ni con una carga real; el caso C (error de base después de acreditar) solo por lectura de código.
 
+### 243. 🏆 SORTEOS (mensual + Gran Sorteo) — réplica del #271 → #271d de BUFFALOGIROX, APAGADO de fábrica — app v137 · admin-sw v76
+**Réplica del estado FINAL de BUFFALOGIROX `ce9d8ae`** (#271, #271b, #271c, #271d: allá pasó 3 auditorías independientes y una corrida de
+punta a punta con server real ×2 instancias + mongod real + plataforma simulada). Se portó tal cual; sólo se adaptó lo que esta app obliga.
+En el código las marcas y comentarios conservan la numeración `#271x` de BUFFALOGIROX (los tests cortan el bloque por esas marcas).
+
+**Qué es**
+- Dos sorteos con ranking en vivo (`mensual` y `gran`): 1° premio por TICKETS numerados (sorteo verificable: huella al cierre sobre una
+  lista CONGELADA → semilla después, tiempos fijos, sin "adelantar"), 2° y 3° por ranking de PUNTOS, SORTEO EXTRA en plata (también
+  huella → semilla) y quincenales en plata. Sólo gana quien se ANOTA desde la app (app instalada, notificaciones, celular verificado,
+  una carga, cuenta con 7 días; "Comunidad" opcional).
+- **Dos interruptores, los dos APAGADOS:** COMANDOS → "🧩 Funciones nuevas — prender / apagar" → `sorteos` (`featureFlags.sorteos`) y,
+  adentro de la sección 🏆 Sorteos, "Sorteos visibles en la app" (`Config['sorteos'].enabled`). Con la función apagada: `GET /api/sorteos`
+  responde `{enabled:false, off:true}`, el resto de las rutas 404 `FEATURE_OFF`, el motor y el aviso semanal no hacen nada, y la PWA
+  (botón ☰, tarjetas, botón del chat) y el panel (ítem del menú, botón "🏆 Explicación del sorteo") quedan ocultos.
+- **Premios en plata** (SORTEO EXTRA y quincenales): sólo el rol `admin`, `POST /api/admin/sorteos/:key/pay` → `girox.creditGift` con
+  reference FIJA `vip-srt-…` (`sorteosRules.prizeRef`), rollover PROPIO (`payout.rolloverX` del panel de Sorteos, `ignoreGlobalRollover`;
+  0 = retirable) y pago en pasos: marca `credited` en el acta → Transaction `type:'bonus'` con id fijo `srt-<reference>`
+  (`metadata.source 'sorteo_prize'`) → marca `paid` condicional. Un reintento con `credited` NO vuelve a llamar a 1girox. El aviso al
+  cliente (`/sys_sorteo_paid`) dice el rollover REAL (`_rolloverNoteText(rolloverApplied)`), y las Bases también.
+
+**Archivos**
+- Nuevos: `src/services/sorteos.js`, `src/models/Sorteo{Entry,Score,Ticket,Counter,Image}.js`, `public/js/sorteos.js`,
+  `public/css/sorteos.css`, `scripts/test-sorteos-{rules,server,front}.js`.
+- `server.js`: bloque entero entre `// ===== #271 SORTEOS` y `// ===== fin #271 SORTEOS =====` (antes del SPA fallback) + 4 ayudantes
+  justo antes; `features.sorteos` en `/api/config/access`; `metadata` en `GET /api/messages/:userId`; 4 comandos
+  `/sys_sorteo_{explain,winner,paid,nudge}`; `link` del lote en `_createNotifBatchFromBody` / `_processNotifBatchRecipient`.
+- `src/services/featureFlags.js` (flag `sorteos`), `src/models/NotifBatch.js` (`link`), `src/models/BankMovement.js` (índice
+  `{matchedUserId, matchStatus}`).
+- PWA: `public/index.html` (CSS, script, botón ☰ `#menuSorteosBtn`, tarjetas `#srtHomeCards`), `public/js/ui.js`
+  (`showChatScreen` → `VIP.sorteos.init()`), `public/js/chat.js` (botón de `metadata.action:'sorteos'`), `public/js/stories.js`
+  (`app:sorteos`), `public/firebase-messaging-sw.js` v137.
+- Panel: `adminprivado2026/index.html` (ítem `data-feature="sorteos"`, `#sorteosSection`, `#btnSorteoExplain`), `admin.js` (bloque de
+  Sorteos al final + ganchos), `admin.css`, `public/admin-sw.js` v76.
+
+**Diferencias / adaptaciones respecto de BUFFALOGIROX**
+- **No hay equipos:** `_isGeneralAdminReq(req)` = rol `admin` (se definió acá, antes del bloque); la marca de las Bases es fija
+  (`SORTEO_BRAND = 'CARGAS 1GIROX'`, allá era el nombre del equipo del cliente); el link de la Comunidad es siempre `/go/comunidad`
+  (allá, el del equipo). El test ya no simula `teamService` ni `_teamCommunityUrlFor` (el bloque no los nombra).
+- **No hay `STAFF_SECTION_API`:** no se agregó. La sección la puede ABRIR cualquier rol del panel que pasa `adminMiddleware`
+  (admin, depositor, withdrawer, comunidad): ven la config, el ranking, los anotados y los tickets, y pueden mandar la "Explicación del
+  sorteo" a un chat. Guardar config, subir fotos, recalcular, publicar huellas, revelar, acreditar, reiniciar activación y "mandar el aviso
+  ahora" son sólo del rol `admin`.
+- **Ayudantes que allá ya existían y acá no** (agregados AFUERA del bloque, justo antes): `_sendUserSystemMessage` (copia de la de allá:
+  mensaje del sistema por el chat + push si no está conectado), `_ourHolderNames` / `_isOurHolder` (nuestros titulares, para que un
+  movimiento con NUESTRA cuenta como origen no cuente como "multicuenta por banco" en los sorteos). `_ourHolderNames` acá junta hgcash
+  (config + cuentas), `Config['cbu'].titular` y las cuentas Finpro; NO lee `Config['ourHolders']` (no existe en esta app) y NO se
+  enganchó en el antifraude de comprobantes/cargas de esta app (queda sólo para los sorteos).
+- **Bono WAGER (#226/#227, sólo acá):** el premio NO pasa `giftFlow` y `sorteo` NO se sumó a `bonusKind.GIFT_FLOWS`: un premio anunciado
+  en plata nunca sale como saldo promocional. Es una decisión de esta réplica (la regla general de CLAUDE.md dice "regalo nuevo ⇒
+  `giftFlow`"); si el owner quiere poder darlo como wager, hay que sumar el flujo y cambiar la nota por `_giftNote`.
+- **`ambiguous`:** esta app (1girox) no tiene resultados `ambiguous` ni `_alertMoneyAmbiguous`; queda el comportamiento de BUFFALOGIROX
+  (falla o sin respuesta ⇒ 502 "reintentá" con la MISMA reference; nunca reintento automático).
+- Sin `?v=` en los scripts de `public/index.html` (esta app no lo usa): se subieron sólo los `CACHE_VERSION` de los dos SW.
+- Historia del aviso semanal: igual que allá, sólo con `featureFlags.stories` prendido.
+
+**Validado:** `node --check` de todo lo tocado, `scripts/check-tdz.js`, sin `function` duplicadas en `server.js` ni `admin.js` (ni
+`const/let` de nivel superior repetidos en `server.js`), los 3 tests de sorteos (`rules`, `server` con el bloque real corrido en un vm con
+dobles, `front`) y TODOS los demás `scripts/test-*.js`. Además se revisó a mano que cada nombre que el bloque usa de afuera exista en el
+`server.js` de esta app.
+**NO probado:** el server levantado (no hay `node_modules`), Mongo real (índices nuevos, escrituras condicionales de `Config`), 1girox
+real (`getPlayersStatsBatch`, `creditGift` de un premio), la PWA y el panel en un navegador, las pushes. La corrida de punta a punta se
+hizo en BUFFALOGIROX, no acá. **Pendiente: auditoría independiente de ESTA réplica antes de subir** (regla del owner), sobre todo los 4
+ayudantes nuevos de afuera del bloque, que el test simula y por eso no quedan cubiertos.
+**Riesgos / límites:** (1) los 4 ayudantes de afuera del bloque no tienen test; (2) `_ourHolderNames` depende de que los titulares estén
+cargados en las cuentas del panel: si falta, un movimiento con nuestra cuenta como origen asignado a 2 clientes los excluiría del sorteo
+por "multicuenta por banco" (se ve en `excluded` del acta antes de revelar); (3) el índice nuevo de `BankMovement` se crea al arrancar
+(colección grande ⇒ unos segundos de construcción); (4) lo heredado de BUFFALOGIROX: el SORTEO EXTRA exige N cargas en el período
+(decisión del owner), los premios en especie se entregan a mano.
+
 ## Sesión 2026-12-01
 
 ### 241. 🔗 Webhooks salientes: ÚLTIMO ACCESO POR CAMPAÑA (`attribution.last_touch_*`) — app v136 · admin-sw v74

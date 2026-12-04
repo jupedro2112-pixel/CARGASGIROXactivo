@@ -80,6 +80,8 @@ const notifBatchSchema = new mongoose.Schema({
   expiresAt: { type: Date, required: true, index: true },
   title: { type: String, default: '', trim: true, maxlength: 100 },
   message: { type: String, default: '', maxlength: 500 },
+  // #271b: pantalla de la app que abre el aviso (sólo `/?open=<sección>`, p.ej. el aviso semanal de los sorteos). null = la de siempre.
+  link: { type: String, default: null },
   sentBy: { type: String, default: null },
   sentByRole: { type: String, default: null },
   // 'segment' (#191): filtro fino (base sin entrar / sin cargar / cargaron hace poco +

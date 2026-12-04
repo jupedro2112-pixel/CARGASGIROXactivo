@@ -259,6 +259,17 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   `_autoBonus && _pend.generalOnly`, y lo que decida el bono usa `_pendUse` (no `_pend`). El monto respeta `bonus.fixed_min/max` de 1girox y
   sale siempre como bono NORMAL (no es flujo de `bonusKind`). Un llamador que NO vaya a reservar el lote pasa `{ loteEligible:false }` a
   `_pendingBonusFor` (#242b). Apagar el bono (POST con `enabled` ≠ true) nunca valida contra la plataforma. Test: `node scripts/test-general-bonus.js`.
+- **Sorteos (#243, réplica #271–#271d de BUFFALOGIROX; el código conserva la numeración `#271x` de allá):** interruptor
+  `featureFlags.sorteos` (apagado de fábrica) + `Config['sorteos'].enabled` (también apagado). Todo el server vive en UN bloque
+  (`// ===== #271 SORTEOS` … `// ===== fin #271 SORTEOS =====`) que `scripts/test-sorteos-server.js` corta por esas marcas: ruta/cron nuevo
+  de sorteos va adentro y respeta `_sorteoGate` / `_sorteosOn()`; un ayudante general que el bloque necesite va AFUERA (el test lo simula),
+  como `_isGeneralAdminReq`, `_sendUserSystemMessage`, `_ourHolderNames` / `_isOurHolder`. Premios en plata SOLO por
+  `POST /api/admin/sorteos/:key/pay` (rol `admin`) → `girox.creditGift` con `sorteosRules.prizeRef` (reference fija `vip-srt-…`), rollover
+  PROPIO (`payout.rolloverX`, `ignoreGlobalRollover`), SIN `giftFlow` (nunca como wager) y en pasos: `credited` → Transaction id
+  `srt-<ref>` → `paid` condicional (un reintento con `credited` no vuelve a llamar a 1girox; nunca marcar pagado sin su Transaction). El
+  registro `Config['sorteodraws']` se escribe POR CAMPO y sin upsert, nunca el objeto entero. Todo sorteo es huella (congela la lista) →
+  semilla con tiempos fijos (`commitBlock` / `revealBlock`, sin "adelantar"); la semilla nunca sale antes de revelar; la mezcla del EXTRA
+  nunca arranca de sha256(semilla). Detalle en `docs/ARCHITECTURE.md` §10.5. Tests: `node scripts/test-sorteos-{rules,server,front}.js`.
 - **Funciones replicadas de PICA ROJA (#208, 2026-10-26):** TODAS arrancan APAGADAS y se prenden desde COMANDOS →
   "🧩 Funciones" (`src/services/featureFlags.js`, `Config['features']`). Toda ruta/cron de Datos IA, Alertas de
   estafa, Centro de avisos, piloto automático e historias tiene que consultar `featureFlags.isOn(...)`; un ítem nuevo
