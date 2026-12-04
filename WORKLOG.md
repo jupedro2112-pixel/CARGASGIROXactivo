@@ -36,6 +36,7 @@ no se toca, el general"; después "que no le dé bono si ya tiene cierto saldo")
 
 **Diferencias / adaptaciones respecto de BUFFALOGIROX**
 - Acá no existen el bono de 1ª carga general (`first_deposit`), la oferta de 2ª carga ni "🚫 sin bonos automáticos" (`noAutoBonus`, #243
+- **#243c (hallado por la auditoría de la réplica en PAUTANUEVA):** el pago del premio leía al ganador sin sus tokens de notificación ⇒ la push de "premio acreditado" nunca salía (el mensaje del chat sí). Ahora el `select` trae `fcmToken fcmTokens notifPrefs`.
 - **#243b (auditoría independiente de la réplica, sin nada grave):** `_ourHolderNames` ahora recorre `_fpList()` (incluye la cuenta Finpro configurada solo por SSM) — antes un movimiento con nuestro propio titular Finpro de SSM podía excluir clientes del sorteo como "multicuenta por banco". Decisión de producto pendiente: depositor/withdrawer/comunidad pueden LEER la sección Sorteos (todo lo que modifica es solo del admin general).
   de allá); sí existe el bono de 1ª carga por PUBLICISTA (`publisher`), que compite con el general como cualquier pendiente. Si es menor,
   se pierde igual que allá el de 1ª carga (la carga siguiente ya no es la primera).
