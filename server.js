@@ -28926,10 +28926,18 @@ async function _ourHolderNames() {
   _ourHoldersCache = { at: Date.now(), names: uniq };
   return uniq;
 }
+// #243e (prueba real): mismo titular aunque cambie la puntuación / los espacios ("CUENTA PROPIA S.A." = "Cuenta Propia SA").
+// Sólo se usa para reconocer titulares NUESTROS (ante la duda, no se excluye a nadie del sorteo).
+function _holderCompactEq(a, b) {
+  const c = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const ca = c(a), cb = c(b);
+  if (ca.length < 6 || cb.length < 6) return false;
+  return ca === cb || ca.includes(cb) || cb.includes(ca);
+}
 function _isOurHolder(name, ours) {
   if (!name || !Array.isArray(ours) || !ours.length) return false;
   const k = _holderKey(name);
-  return ours.some(o => _nameMatch(name, o) || (k && k === _holderKey(o)));
+  return ours.some(o => _nameMatch(name, o) || (k && k === _holderKey(o)) || _holderCompactEq(name, o));
 }
 
 // ============================================================
