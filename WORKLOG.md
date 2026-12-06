@@ -4,7 +4,72 @@
 > commit por commit está en `git log --oneline`. Esto captura decisiones, umbrales de
 > negocio y pendientes que NO se ven leyendo el código.
 >
-> **Última actualización: 2026-12-04**
+> **Última actualización: 2026-12-06**
+
+## Sesión 2026-12-06
+
+### 244. 🪪 CBU por DNI — a los clientes de un rango de DNI se les muestra un CBU ESPECIAL (APAGADO de fábrica) — admin-sw v77
+**Réplica del #242 / #242b / #242c de AUTOREEMBOLSOSjygactivo** (versión YA AUDITADA allá, dos pasadas). **Estado: en la rama `dni-cbu`,
+SIN commit (lo decide el owner). Apagado de fábrica: desplegar no cambia nada.** No toca `giroxService.js`, sorteos ni ningún motor de plata.
+La PWA no cambia (sigue v138). En el código los bloques conservan la numeración del origen (`#242 CBU POR DNI`) — ojo: acá `#242` es
+también el bono general de carga; son cosas distintas.
+
+**Pedido del dueño (2026-12-06):** identificar a cada cliente por su DNI; los que caen en un rango configurable ven un CBU especial
+(cuenta SIN carga automática: se acredita a mano y el cajero ve un cartel); el resto y los de DNI desconocido ven el CBU de siempre.
+Con opción manual por cliente. Textual: "q tome bien de donde saca el dni porq sino es un descontrol… siempre hay q agarrar el DNI
+si o si" y "q no confunda el dni del q envia con el banco titular y lo anote mal al cliente".
+
+**Qué quedó igual que en el origen** (mismas reglas, nombres, rutas, textos y roles):
+- `src/services/dniCbu.js` copiado byte a byte. Bloque de `server.js` idéntico salvo lo que se lista abajo.
+- Dos llaves: `featureFlags.dniCbu` + `Config['dniCbu']` (tarjeta "🪪 CBU por DNI" en COMANDOS, solo admin general).
+- Función central `_cbuForUser(userId)` en las 4 salidas del CBU al cliente: `GET /api/config/cbu`, `POST /api/cbu/request`,
+  `POST /api/messages/welcome` (`{cbu}`), `POST /api/admin/send-cbu`. Se buscó en todo el repo (server, `src/`, PWA, landing,
+  publicistas): no hay otra salida del CBU hacia el cliente.
+- Fuentes del DNI, por jerarquía: manual (admin general) > banco (SOLO la carga automática de una entrante: `hgcashAutoCarga` sin
+  `assign`, único punto, sin `await`) > comprobante (solo transferencia HACIA nosotros, con la lista de documentos propios leída).
+  Finpro: `fromCUITSource` en `_finproIngestIncoming` (alta y actualización) y la marca `'coelsa'` donde el webhook consulta
+  `finpro.lookupPayerCached`. Las 21 dependencias del bloque que lista el test existen acá (varias cuentas hgcash, Finpro, `_emitAdminOnlyChatNote`, `_digits`…).
+- Modelos: 16 campos `select:false` + índices `dni_exists_1` / `cbuMode_exists_1` en `User`; `'special_cbu'` en
+  `Comprobante.bankMatchStatus`; `BankMovement.fromCUITSource`.
+- Panel: cartel `#chatDniCbuBanner`, distintivo en Usuarios, tarjeta en COMANDOS, botones por `data-dc-*`. Roles: ver = admin,
+  depositor, withdrawer; modo = admin, depositor; DNI a mano / config / recorrida = admin. `comunidad`, publicistas y clientes: nada.
+- Límites conocidos: los mismos del origen (WORKLOG #242 de AUTOREEMBOLSOSjygactivo): el DNI "por el banco" es el de quien pagó; lo
+  asignado o cargado a mano no enseña; un comprobante sin CBU/alias de destino no enseña; los comandos escritos a mano con un CBU
+  tipeado son texto fijo; lo que entra a la cuenta especial se carga a mano con origen "otro banco" (cierre diario #183).
+
+**Qué DIFIERE del origen y por qué:**
+1. **IA de comprobantes.** Acá el pedido es UN texto (`PROMPT`, modelo haiku), sin `system` ni esquema de salida. Los dos documentos
+   se piden con `PROMPT_DOCS` = el mismo texto + un agregado al final (allá eran dos propiedades del esquema). `payerDocs`, la limpieza
+   de `rawText` y el camino de error son iguales. `_docsRequest` exporta solo `USER_TEXT` / `USER_TEXT_DOCS` (no hay esquemas).
+   **No verificado con la IA real:** que el modelo de este repo devuelva bien las dos claves nuevas pedidas por texto (ver "No verificado").
+2. **No existe la IA de auditoría del chat** (`_systemFactsForAi` / `_factsCache`): ese enganche y la línea que vaciaba la memoria al
+   guardar la config no se llevaron (no hay dónde).
+3. **No existe `other_cbu` / `_comprobanteForeignCbu`** en este repo: un comprobante a un CBU ajeno queda `none`, como siempre. El
+   `special_cbu` funciona igual (nace fuera del matcheo y la función sale antes de `hgcashMatchFromComprobante`).
+4. Bloque de `server.js` ubicado después de las rutas de `registration-mode` (acá no hay marca `fin #231`); distintivo de Usuarios
+   después de la medalla VIP (acá no hay `platformBadgeHtml`); tres comentarios que citaban números de entradas del origen.
+5. `scripts/_mini-mongo.js` (doble de Mongo para tests) se copió del origen: acá no existía y el test lo necesita.
+6. Ningún test de este repo listaba las llaves ni la versión del SW: no hubo que tocar otros tests.
+
+**Test `scripts/test-dni-cbu.js` (299, mismo número que el origen, con control de mutación).** Adaptado: sin `_factsCache` en la lista
+de dependencias; 10 lectores de `getConfig('cbu'` (allá 13); la sección de la IA compara el pedido entero y el texto en vez del
+esquema; `vipBadge` en vez de `platformBadgeHtml`; versiones v77 / v138. No se quitó ninguna verificación.
+
+**Verificación:** `node --check` de todo lo tocado; `node scripts/check-tdz.js` OK; sin `function` duplicadas en `server.js` ni en
+`admin.js`; los 16 `scripts/test-*.js` exit 0. **E2E local con el server real** (mongod en memoria, 1girox falso, IA falsa, todo en
+127.0.0.1): llave apagada = 20 salidas idénticas a `main` (CBU por las 4 vías, mensajes, carga automática, carga manual, comprobantes,
+lista de usuarios, perfil, pedido a la IA byte a byte; lo único distinto es que `/api/admin/features` lista `dniCbu:false`); prendida
+27/27 (sin DNI → normal; carga automática con CUIT en rango → especial por las 4 vías; 95M → normal; empresa / verificador malo /
+destinatario / documento nuestro → sin DNI; modo manual; roles; privacidad; rotación; comprobante al CBU especial; DNI por
+comprobante; comprobante de un pago nuestro NO enseña; asignada a mano NO enseña; recorrida; DNI a mano; apagar).
+
+**No verificado:** (1) la IA real (el modelo de este repo con el agregado de texto: probar con 2–3 comprobantes reales antes de confiar
+en la fuente "comprobante"; si no devuelve las claves, simplemente no se aprende por comprobante); (2) el webhook de Finpro de punta a
+punta (solo regla + parser, igual que en el origen) y la consulta a Coelsa; (3) el panel en un navegador (se ejecutó el bloque con un
+DOM mínimo en el test); (4) dos instancias a la vez (las escrituras son las condicionales del origen, sin cambios).
+
+**Para activarlo:** COMANDOS → 🧩 Funciones nuevas → prender "CBU por DNI" → tarjeta 🪪: rango, banco, titular, CBU, alias y
+"Documentos NUESTROS" (CUIT/CUIL de los titulares de TODAS las cuentas) → Activar.
 
 ## Sesión 2026-12-04
 

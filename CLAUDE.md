@@ -62,6 +62,8 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
 - `src/services/giroxUserLinkService.js` — resuelve y cachea `User.giroxUserId`.
 - `src/services/giroxPublisherKeys.js` — alta de jugadores con la API key del publicista.
 - `src/utils/periodRanges.js` — rangos de fecha (ayer / semana / mes) en hora argentina.
+- `src/services/dniCbu.js` + bloque `#242 CBU POR DNI` de `server.js` — 🪪 CBU por DNI (WORKLOG #244, réplica del #242 de
+  AUTOREEMBOLSOSjygactivo; llave `dniCbu`, APAGADA de fábrica). Detalle en `docs/ARCHITECTURE.md` §10.6.
 - `jugaygana*.js` + `referralRevenueService.js` + `jugayganaUserLinkService.js` —
   **muertos**, sin consumidores. Ver la nota de migración arriba.
 - `src/models/` — schemas Mongoose canónicos (fuente de verdad). Banco: BankMovement,
@@ -270,6 +272,21 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   registro `Config['sorteodraws']` se escribe POR CAMPO y sin upsert, nunca el objeto entero. Todo sorteo es huella (congela la lista) →
   semilla con tiempos fijos (`commitBlock` / `revealBlock`, sin "adelantar"); la semilla nunca sale antes de revelar; la mezcla del EXTRA
   nunca arranca de sha256(semilla). Detalle en `docs/ARCHITECTURE.md` §10.5. Tests: `node scripts/test-sorteos-{rules,server,front}.js`.
+- **CBU por DNI (#244, réplica del #242 de AUTOREEMBOLSOSjygactivo — el código conserva la numeración `#242` de allá; APAGADO de
+  fábrica, llave `dniCbu` + `Config['dniCbu']`):** todo lugar NUEVO que le muestre o le valide el CBU
+  a un cliente pasa por la función central `_cbuForUser(userId)` (nunca `getConfig('cbu')` directo). El especial vive solo en
+  `Config['dniCbu']`: no sumarlo a `Config['cbu']`, a la rotación ni a las cuentas de un banco (es una cuenta SIN carga automática).
+  `User.dni` guarda SIEMPRE el DNI (nunca CUIT/CUIL), sale solo de `dniCbu.dniFromIdDoc` sobre un campo de ORIGEN, jerarquía manual >
+  banco > comprobante, sin pisar. **Defensas que no se aflojan sin el owner:** el banco enseña solo con la carga AUTOMÁTICA de una
+  entrante (`LINK_SOURCES` / `LINK_STATES`; nunca lo asignado a mano ni un saliente); el comprobante solo si el DESTINO leído es una
+  cuenta nuestra, el origen / ordenante no somos nosotros y la lista de documentos propios se pudo leer (`autoOk`); Finpro solo con
+  clave de origen inequívoca o la marca `fromCUITSource`.
+  Aprender el DNI va SIN `await` en los flujos de carga. Los campos `dni*` / `cbuMode*` son `select:false`: no mandarlos a la app, a
+  publicistas, a los webhooks salientes ni a un log en claro (`maskDni`); las notas internas del chat no llevan el DNI (las ve `comunidad`).
+  A la IA de comprobantes los dos documentos se le piden SOLO con la función activa (`analyzeComprobante(content, { payerDoc:true })`):
+  sin eso el pedido es byte a byte el de siempre. No renombrar
+  `// ===== #242 CBU POR DNI` / `// ===== fin #242 CBU POR DNI =====` (ojo: en este repo `#242` es TAMBIÉN el bono general de carga; son
+  cosas distintas). Detalle en `docs/ARCHITECTURE.md` §10.6. Test: `node scripts/test-dni-cbu.js`.
 - **Funciones replicadas de PICA ROJA (#208, 2026-10-26):** TODAS arrancan APAGADAS y se prenden desde COMANDOS →
   "🧩 Funciones" (`src/services/featureFlags.js`, `Config['features']`). Toda ruta/cron de Datos IA, Alertas de
   estafa, Centro de avisos, piloto automático e historias tiene que consultar `featureFlags.isOn(...)`; un ítem nuevo
@@ -376,6 +393,10 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
 
 ## Reglas permanentes del owner (valen en TODOS sus repos)
 
+- **CBU por DNI (owner, 2026-12-06):** el DNI del cliente se guarda SIEMPRE como DNI (nunca CUIT/CUIL) y solo del documento de QUIEN
+  ENVÍA (nunca del titular / banco que recibe); ante la duda no se guarda nada. El comprobante es fuente válida y activa el CBU especial
+  por sí solo ("no va a pasar nunca q fingan un dni falso"). Sin DNI conocido ⇒ el CBU de todos. No cambiarlo sin que el owner lo pida. Y nunca
+  se le anota a un cliente el documento de una cuenta NUESTRA ni el de un tercero por un vínculo hecho a mano ("que no sea un descontrol").
 - **Sorteos — quién ve y quién toca (owner, 2026-12-05):** la sección Sorteos del panel la pueden VER todos los roles del panel; configurar y acreditar premios, solo el admin general (sea o no el owner). No restringir la lectura ni abrir la escritura sin que lo pida.
 - **Reenvío de webhooks de hgcash (owner, 2026-12-05):** el destino por defecto del reenvío (a otra app) es INTENCIONAL: sirve para usar la misma cuenta hgcash en dos apps. No quitarlo ni cambiarlo sin que el owner lo pida.
 
