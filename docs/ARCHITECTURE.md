@@ -2140,9 +2140,14 @@ A los clientes cuyo DNI cae en un rango se les muestra un **CBU especial** (cuen
     destinatario y no nuestro.
   - Descartes comunes: empresa, verificador malo, igual a `toCUIT` / documento del destinatario, documento nuestro.
 - **IA de comprobantes (distinto del origen):** acá el pedido es UN texto (`PROMPT`), sin `system` ni esquema de salida. Con
-  `opts.payerDoc === true` se manda `PROMPT_DOCS` = el mismo texto + un agregado AL FINAL que pide `documento_origen` y
-  `documento_destino`. Los dos se devuelven aparte (`payerDocs`, solo texto o número entero) y se sacan de `rawText` (también en el
-  camino de error). Sin `payerDoc` el pedido es idéntico al de antes.
+  `opts.payerDoc === true` se manda `PROMPT_DOCS`: UN pedido coherente armado desde `PROMPT` por anclas (`_buildDocsText`) — las
+  viñetas de `documento_origen` / `documento_destino` ANTES de "Respondé ÚNICAMENTE…" y UNA lista final de claves con todas. Ancla
+  faltante o repetida ⇒ `PROMPT_DOCS = null`: pedido de siempre, sin documentos, un aviso en el log (no tira al cargar). Solo con
+  documentos pedidos y si `parseJsonLoose` (intacto) dio null, `_firstJsonObject` rescata el primer objeto balanceado con
+  `es_comprobante`; los documentos salen solo de ESE objeto. Se devuelven aparte (`payerDocs`, solo texto o número entero) y, con
+  documentos pedidos, `rawText` se arma SOLO con las 11 claves de siempre (`_RAW_KEYS`) — nunca el texto crudo —, o queda `null` si
+  la respuesta es una lista, viene envuelta, trae objetos anidados o no se pudo leer. Sin `payerDoc` todo es idéntico a antes.
+  **Regla:** pedir documentos nunca puede dejar en error un comprobante que apagado se leía.
 - **Comprobantes — orden en `analyzeComprobanteFromMessage`:** `_dniCbuComprobanteDest` (solo configuración) → `Comprobante.create`
   (con `special_cbu` si va a la especial) → avisos de siempre (repetido / multicuenta por titular) → `_dniCbuAfterComprobante(...)` SIN
   await (notas + DNI) → matcheo del banco (salvo especial). Un comprobante `special_cbu` queda fuera del matcheo en los dos sentidos
@@ -2167,9 +2172,12 @@ A los clientes cuyo DNI cae en un rango se les muestra un **CBU especial** (cuen
 - No sumar el CBU especial a `Config['cbu']`, la rotación ni las cuentas de un banco: dejaría de ser "sin carga automática".
 - `special_cbu` es un valor nuevo de `Comprobante.bankMatchStatus`: quien liste comprobantes "sin matchear" tiene que saber que existe.
 - El DNI no va en claro a logs, notas, webhooks, exports ni respuestas a la app. Nunca escribir `dni: null` (usar `$unset`).
-- Si se cambia `PROMPT` de la IA de comprobantes, `PROMPT_DOCS` lo hereda (empieza con él): mantener el agregado al final.
+- Si se cambia `PROMPT` de la IA de comprobantes: `PROMPT_DOCS` se arma por dos anclas (`\n\nRespondé ÚNICAMENTE con un objeto JSON
+  válido` y el cierre ` "banco": string|null, "fecha": string|null}`); si se tocan, actualizar `_DOCS_ANCHOR_*` o se deja de pedir
+  documentos (aviso en el log). Una clave nueva de la lectura se suma también a `_RAW_KEYS` (si no, no se guarda en `rawText`
+  con la función prendida).
 - Límite: el DNI "por el banco" es el de quien pagó (ver WORKLOG #244, límites conocidos).
-- Test: `node scripts/test-dni-cbu.js` (299, con control de mutación).
+- Test: `node scripts/test-dni-cbu.js` (340, con control de mutación).
 
 ### Candado anti pago doble entre cuentas / bancos (#232, réplica #219 de AUTOREEMBOLSOSjygactivo)
 La idempotencia de cada banco solo vale DENTRO de una cuenta (hgcash: `externalID`; Finpro: `process_id`). Todo camino que mande un retiro

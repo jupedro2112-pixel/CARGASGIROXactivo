@@ -9,8 +9,8 @@
 ## Sesión 2026-12-06
 
 ### 244. 🪪 CBU por DNI — a los clientes de un rango de DNI se les muestra un CBU ESPECIAL (APAGADO de fábrica) — admin-sw v77
-**Réplica del #242 / #242b / #242c de AUTOREEMBOLSOSjygactivo** (versión YA AUDITADA allá, dos pasadas). **Estado: en la rama `dni-cbu`,
-SIN commit (lo decide el owner). Apagado de fábrica: desplegar no cambia nada.** No toca `giroxService.js`, sorteos ni ningún motor de plata.
+**Réplica del #242 / #242b / #242c de AUTOREEMBOLSOSjygactivo** (versión YA AUDITADA allá, dos pasadas). **Estado: en la rama `dni-cbu`
+(en auditoría; pasa a `main` cuando el owner lo decida). Apagado de fábrica: desplegar no cambia nada.** No toca `giroxService.js`, sorteos ni ningún motor de plata.
 La PWA no cambia (sigue v138). En el código los bloques conservan la numeración del origen (`#242 CBU POR DNI`) — ojo: acá `#242` es
 también el bono general de carga; son cosas distintas.
 
@@ -39,8 +39,20 @@ si o si" y "q no confunda el dni del q envia con el banco titular y lo anote mal
 
 **Qué DIFIERE del origen y por qué:**
 1. **IA de comprobantes.** Acá el pedido es UN texto (`PROMPT`, modelo haiku), sin `system` ni esquema de salida. Los dos documentos
-   se piden con `PROMPT_DOCS` = el mismo texto + un agregado al final (allá eran dos propiedades del esquema). `payerDocs`, la limpieza
-   de `rawText` y el camino de error son iguales. `_docsRequest` exporta solo `USER_TEXT` / `USER_TEXT_DOCS` (no hay esquemas).
+   se piden con `PROMPT_DOCS` (allá eran dos propiedades del esquema), armado como UN pedido coherente a partir de `PROMPT` por
+   anclas (`_buildDocsText`): las dos viñetas van ANTES de "Respondé ÚNICAMENTE…" y hay UNA sola lista final de claves con las 11 de
+   siempre + las dos nuevas (un agregado al final contradecía "exactamente estas claves" y podía hacer que la IA contestara dos
+   objetos). **Regla: pedir documentos nunca puede dejar en error un comprobante que apagado se leía (= carga automática perdida).**
+   - Si un ancla falta o aparece dos veces (alguien cambió `PROMPT`): no tira al cargar; `PROMPT_DOCS = null`, se manda el pedido de
+     siempre (sin documentos) y queda UN aviso en el log (`no se pudo armar el pedido con documentos`).
+   - Solo con documentos pedidos y solo si el parseo de siempre (`parseJsonLoose`, sin tocar: byte a byte el de `main`) devolvió
+     null: `_firstJsonObject` rescata el primer objeto JSON balanceado (respeta strings y escapes) que traiga `es_comprobante`. Los
+     documentos se toman SOLO de ese mismo objeto (si vinieron en otro aparte: sin DNI). Si ni eso, error como siempre.
+   - Con documentos pedidos, lo que se guarda como `Comprobante.rawText` NUNCA es el texto crudo (tampoco el del rescate): se arma
+     solo con las 11 claves de siempre (`_RAW_KEYS`, lista blanca). Si la IA contestó una lista (`[{…}]`), envolvió el objeto
+     (`{"comprobante":{…}}`) o trae objetos / listas adentro ⇒ `rawText: null` y sin documentos (el borrado de las dos claves solo
+     miraba el primer nivel y el documento quedaba guardado). Si no hubo JSON legible, `rawText: null` (como antes).
+   `_docsRequest` exporta solo `USER_TEXT` / `USER_TEXT_DOCS` (no hay esquemas).
    **No verificado con la IA real:** que el modelo de este repo devuelva bien las dos claves nuevas pedidas por texto (ver "No verificado").
 2. **No existe la IA de auditoría del chat** (`_systemFactsForAi` / `_factsCache`): ese enganche y la línea que vaciaba la memoria al
    guardar la config no se llevaron (no hay dónde).
@@ -51,7 +63,9 @@ si o si" y "q no confunda el dni del q envia con el banco titular y lo anote mal
 5. `scripts/_mini-mongo.js` (doble de Mongo para tests) se copió del origen: acá no existía y el test lo necesita.
 6. Ningún test de este repo listaba las llaves ni la versión del SW: no hubo que tocar otros tests.
 
-**Test `scripts/test-dni-cbu.js` (299, mismo número que el origen, con control de mutación).** Adaptado: sin `_factsCache` en la lista
+**Test `scripts/test-dni-cbu.js` (340, con control de mutación; eran 299 = el origen, más las correcciones de la auditoría de la
+réplica: pedido coherente / rescate / ancla faltante, lista blanca de `rawText`, defensa `autoOk` del comprobante — `skip:'own_unknown'` —
+y el distintivo de la lista ejecutando la ruta real `GET /api/admin/users` rol por rol).** Adaptado: sin `_factsCache` en la lista
 de dependencias; 10 lectores de `getConfig('cbu'` (allá 13); la sección de la IA compara el pedido entero y el texto en vez del
 esquema; `vipBadge` en vez de `platformBadgeHtml`; versiones v77 / v138. No se quitó ninguna verificación.
 
@@ -59,14 +73,20 @@ esquema; `vipBadge` en vez de `platformBadgeHtml`; versiones v77 / v138. No se q
 `admin.js`; los 16 `scripts/test-*.js` exit 0. **E2E local con el server real** (mongod en memoria, 1girox falso, IA falsa, todo en
 127.0.0.1): llave apagada = 20 salidas idénticas a `main` (CBU por las 4 vías, mensajes, carga automática, carga manual, comprobantes,
 lista de usuarios, perfil, pedido a la IA byte a byte; lo único distinto es que `/api/admin/features` lista `dniCbu:false`); prendida
-27/27 (sin DNI → normal; carga automática con CUIT en rango → especial por las 4 vías; 95M → normal; empresa / verificador malo /
+28/28 (la IA contesta DOS objetos → el comprobante se lee y la carga entra sola igual que apagada, sin DNI; sin DNI → normal; carga automática con CUIT en rango → especial por las 4 vías; 95M → normal; empresa / verificador malo /
 destinatario / documento nuestro → sin DNI; modo manual; roles; privacidad; rotación; comprobante al CBU especial; DNI por
 comprobante; comprobante de un pago nuestro NO enseña; asignada a mano NO enseña; recorrida; DNI a mano; apagar).
 
-**No verificado:** (1) la IA real (el modelo de este repo con el agregado de texto: probar con 2–3 comprobantes reales antes de confiar
-en la fuente "comprobante"; si no devuelve las claves, simplemente no se aprende por comprobante); (2) el webhook de Finpro de punta a
+**No verificado:** (1) la IA real (el modelo de este repo con el pedido con documentos: probar con 2–3 comprobantes reales antes de
+confiar en la fuente "comprobante"). Lo que SÍ está cubierto con la IA falsa y el test: si no devuelve las dos claves, o las manda en
+otro objeto / en una lista / envueltas, no se aprende DNI por ese comprobante y la lectura y la carga automática siguen como apagada;
+lo único que deja el comprobante en error es una respuesta sin ningún objeto JSON legible, igual que apagada. No está medido si el
+modelo real, con el pedido más largo, lee PEOR algún campo de siempre (monto, destino, N° de operación); (2) el webhook de Finpro de punta a
 punta (solo regla + parser, igual que en el origen) y la consulta a Coelsa; (3) el panel en un navegador (se ejecutó el bloque con un
 DOM mínimo en el test); (4) dos instancias a la vez (las escrituras son las condicionales del origen, sin cambios).
+
+**Pendiente conocido (ya existía en `main`, NO es de este cambio y no se tocó):** `POST /api/admin/send-cbu` con un `userId` que no es
+texto (un objeto) contesta 500 en vez de 400. Solo lo puede mandar el staff logueado; no mueve plata.
 
 **Para activarlo:** COMANDOS → 🧩 Funciones nuevas → prender "CBU por DNI" → tarjeta 🪪: rango, banco, titular, CBU, alias y
 "Documentos NUESTROS" (CUIT/CUIL de los titulares de TODAS las cuentas) → Activar.

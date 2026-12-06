@@ -94,18 +94,66 @@ const PROMPT = [
 
 // #242 CBU por DNI: SOLO cuando el llamador lo pide (`opts.payerDoc`, función prendida) se suman dos campos al pedido: el
 // documento del que ENVÍA y el del que RECIBE, por separado. Sin `opts.payerDoc` el pedido es byte a byte el de siempre.
-// (En este repo el pedido es un solo texto, sin esquema de salida: los dos campos van como un agregado AL FINAL de ese texto.)
-const PROMPT_DOCS = [
-  PROMPT,
-  '',
-  'ADEMÁS, en ese mismo objeto JSON agregá estas dos claves (las dos SIEMPRE presentes; string o null):',
+// (Adaptación de este repo: acá el pedido es UN texto sin salida estructurada. Para que siga siendo UN pedido coherente —y no
+// un agregado que contradiga "exactamente estas claves"— las dos viñetas van ANTES de "Respondé ÚNICAMENTE…" y la lista final
+// de claves las incluye. Se arma a partir del texto de siempre por dos anclas; si alguien cambia el texto y un ancla ya no
+// está, NO se tira al arrancar: no se piden documentos —el pedido de siempre— y queda un aviso en el log, una sola vez.)
+const _DOCS_BULLETS = [
   '- documento_origen: CUIT, CUIL o DNI de quien ENVÍA el dinero (ordenante / pagador), tal cual está impreso. SOLO si figura',
   '  en el bloque del que envía o con un rótulo que deje claro que es suyo. Si no figura, si hay un solo documento y no queda',
-  '  claro de quién es, o si dudás, null.',
+  '  claro de quién es, o si dudás, null (string|null).',
   '- documento_destino: CUIT, CUIL o DNI de quien RECIBE el dinero (destinatario / beneficiario), con la misma regla; null si',
-  '  no figura. Nunca repitas el mismo documento en los dos campos y nunca pongas el CUIT del banco o de la billetera.',
-  'O sea, el objeto lleva además: "documento_origen": string|null, "documento_destino": string|null'
+  '  no figura. Nunca repitas el mismo documento en los dos campos y nunca pongas el CUIT del banco o de la billetera',
+  '  (string|null).'
 ].join('\n');
+const _DOCS_ANCHOR_ASK = '\n\nRespondé ÚNICAMENTE con un objeto JSON válido';
+const _DOCS_ANCHOR_END = ' "banco": string|null, "fecha": string|null}';
+const _DOCS_KEYS_END = ' "banco": string|null, "fecha": string|null,\n "documento_origen": string|null, "documento_destino": string|null}';
+function _buildDocsText(base) {
+  try {
+    if (typeof base !== 'string' || base.includes('documento_')) return null;
+    const i = base.indexOf(_DOCS_ANCHOR_ASK);
+    if (i === -1 || base.indexOf(_DOCS_ANCHOR_ASK, i + 1) !== -1) return null; // el ancla tiene que estar UNA vez
+    if (!base.endsWith(_DOCS_ANCHOR_END)) return null;
+    return base.slice(0, i) + '\n' + _DOCS_BULLETS + base.slice(i, base.length - _DOCS_ANCHOR_END.length) + _DOCS_KEYS_END;
+  } catch (_) { return null; }
+}
+const PROMPT_DOCS = _buildDocsText(PROMPT); // null = no se pudo armar ⇒ no se piden documentos
+let _docsWarned = false;
+// #242: las claves de la lectura de siempre — lo ÚNICO que se guarda como `rawText` cuando se pidieron documentos.
+const _RAW_KEYS = ['es_comprobante', 'confianza', 'numero_operacion', 'codigo_coelsa', 'monto', 'titular_origen', 'cbu_origen', 'titular_destino', 'cbu_destino', 'banco', 'fecha'];
+
+// #242: SOLO con documentos pedidos y cuando la lectura de siempre (`parseJsonLoose`) no pudo: el PRIMER objeto JSON
+// balanceado del texto (respeta strings y escapes). Cubre "dos objetos" y "objeto + una frase", que con el pedido de siempre
+// no pasan. Pedir documentos nunca puede dejar en error un comprobante que sin pedirlos se leía.
+// Si hay varios objetos sueltos, vale el primero que sea la LECTURA (trae `es_comprobante`); los documentos salen solo de ESE
+// objeto (si vinieron en otro aparte, no se toman: ante la duda, sin DNI).
+function _firstJsonObject(text) {
+  if (!text || typeof text !== 'string') return null;
+  let first = null, start = -1, depth = 0, inStr = false, esc = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (start === -1) { if (ch === '{') { start = i; depth = 1; inStr = false; esc = false; } continue; }
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) {
+      let o = null;
+      try { o = JSON.parse(text.slice(start, i + 1)); } catch (_) { o = null; }
+      start = -1;
+      if (o && typeof o === 'object' && !Array.isArray(o)) {
+        if (Object.prototype.hasOwnProperty.call(o, 'es_comprobante')) return o;
+        if (!first) first = o;
+      }
+    }
+  }
+  return first;
+}
 
 // Extrae el primer objeto JSON de un texto (tolera fences ```json ... ``` o texto suelto).
 function parseJsonLoose(text) {
@@ -136,7 +184,12 @@ function _normCoelsa(v) {
  *   { ok:false, error } si no se pudo analizar.
  */
 async function analyzeComprobante(content, opts) {
-  const wantDocs = !!(opts && opts.payerDoc === true); // #242
+  let wantDocs = !!(opts && opts.payerDoc === true); // #242
+  if (wantDocs && !PROMPT_DOCS) {
+    // #242: el texto del pedido cambió y no se pudo armar el pedido con documentos ⇒ el de siempre (sin DNI, la lectura sigue)
+    wantDocs = false;
+    if (!_docsWarned) { _docsWarned = true; logger.warn('[comprobante-ai] #242: no se pudo armar el pedido con documentos (cambió el texto base); se usa el pedido de siempre, sin documentos'); }
+  }
   const apiKey = getApiKey();
   if (!apiKey) return { ok: false, error: 'ANTHROPIC_API_KEY no configurada' };
 
@@ -167,20 +220,30 @@ async function analyzeComprobante(content, opts) {
     const blocks = resp.data && resp.data.content;
     const textBlock = Array.isArray(blocks) ? blocks.find(b => b && b.type === 'text') : null;
     const raw = textBlock ? textBlock.text : '';
-    const parsed = parseJsonLoose(raw);
+    let parsed = parseJsonLoose(raw);
+    if (!parsed && wantDocs) parsed = _firstJsonObject(raw); // #242: dos objetos / objeto + frase ⇒ el primero (la carga no se pierde)
     if (!parsed) {
       logger.warn(`[comprobante-ai] respuesta sin JSON parseable: ${wantDocs ? '(no se registra: puede traer documentos)' : String(raw).slice(0, 200)}`);
       // #242: si se pidieron documentos, el texto crudo puede traerlos: no se devuelve (no se guarda un documento con la lectura).
       return { ok: false, error: 'Respuesta de IA sin JSON válido', rawText: wantDocs ? null : raw };
     }
 
-    // #242: los documentos NO se guardan con la lectura (`rawText` va a la base): se devuelven aparte y se sacan del texto.
+    // #242: los documentos NO se guardan con la lectura (`rawText` va a la base): se devuelven aparte y, con documentos pedidos,
+    // lo que se guarda NUNCA es el texto crudo (tampoco el del rescate): se arma SOLO con las claves de siempre (lista blanca,
+    // valores sueltos). Si la IA contestó una lista o algo con objetos / listas adentro (`[{…}]`, `{"comprobante":{…}}`), un
+    // documento podría quedar escondido en otro nivel ⇒ no se guarda texto (`null`) ni se toman documentos.
     let rawOut = raw, docs = null;
     if (wantDocs) {
       const _doc = (v) => { if (!(typeof v === 'string' || (typeof v === 'number' && Number.isSafeInteger(v)))) return null; const x = String(v).trim(); return x || null; }; // texto o número entero; una lista, un objeto o un booleano no es un dato confiable
-      docs = { originDoc: _doc(parsed.documento_origen), destDoc: _doc(parsed.documento_destino) };
-      const clean = Object.assign({}, parsed); delete clean.documento_origen; delete clean.documento_destino;
-      rawOut = JSON.stringify(clean);
+      const _flat = !!parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).every((k) => parsed[k] === null || typeof parsed[k] !== 'object');
+      if (_flat) {
+        docs = { originDoc: _doc(parsed.documento_origen), destDoc: _doc(parsed.documento_destino) };
+        const clean = {}; for (const k of _RAW_KEYS) if (Object.prototype.hasOwnProperty.call(parsed, k)) clean[k] = parsed[k];
+        rawOut = JSON.stringify(clean);
+      } else {
+        docs = { originDoc: null, destDoc: null };
+        rawOut = null;
+      }
     }
 
     const amountNum = (parsed.monto === null || parsed.monto === undefined)
