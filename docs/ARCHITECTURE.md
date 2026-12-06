@@ -2176,8 +2176,21 @@ A los clientes cuyo DNI cae en un rango se les muestra un **CBU especial** (cuen
   válido` y el cierre ` "banco": string|null, "fecha": string|null}`); si se tocan, actualizar `_DOCS_ANCHOR_*` o se deja de pedir
   documentos (aviso en el log). Una clave nueva de la lectura se suma también a `_RAW_KEYS` (si no, no se guarda en `rawText`
   con la función prendida).
+- **Sin la lista automática no se aprende (#242c / #242d):** `_dniCbuOwn` devuelve `autoOk` (= `_dniCbuOwnAuto` pudo leer el banco
+  al menos una vez en esta instancia; lista vacía también vale) y `autoFailSince`. Con `autoOk:false` ni
+  `_dniCbuLearnFromComprobante` ni `_dniCbuLearnFromMovement` aprenden (`skip:'own_unknown'`), la recorrida contesta 503
+  `OWN_UNKNOWN` antes de buscar la tanda y sin avanzar, y la tarjeta lo avisa. Un fallo se reintenta al minuto y conserva lo leído
+  antes; `failSince` guarda el primer fallo de la racha y pasada 1 hora (`DNI_CBU_OWN_STALE_MS`) la tarjeta avisa que se sigue
+  usando la última lista (`autoOk` no cambia). La lectura en curso es UNA por instancia (`_dniCbuOwnAutoBusy`); depende de
+  `maxTimeMS: 8000` de la agregación y de `socketTimeoutMS: 45000` de `config/database.js` para no quedar colgada.
+  **Recuperación:** lo salteado del BANCO vuelve con la recorrida (camina `BankMovement`); lo salteado de un COMPROBANTE no lo
+  recupera nadie (ese cliente sigue con el CBU de todos; DNI a mano si hace falta).
+  **Límite conocido:** `autoOk` / `failSince` y sus avisos son de la instancia que atiende la tarjeta, no de todas.
+- Toda fuente NUEVA de DNI automático mira `own.autoOk` antes de aprender (y devuelve `skip:'own_unknown'`); no dar por leída una lectura fallida.
+- Límite: un documento escrito por la IA DENTRO del texto de una clave de siempre (`banco`, `titular_origen`…) queda en `rawText`,
+  igual que con la función apagada (no se filtra).
 - Límite: el DNI "por el banco" es el de quien pagó (ver WORKLOG #244, límites conocidos).
-- Test: `node scripts/test-dni-cbu.js` (340, con control de mutación).
+- Test: `node scripts/test-dni-cbu.js` (387, con control de mutación).
 
 ### Candado anti pago doble entre cuentas / bancos (#232, réplica #219 de AUTOREEMBOLSOSjygactivo)
 La idempotencia de cada banco solo vale DENTRO de una cuenta (hgcash: `externalID`; Finpro: `process_id`). Todo camino que mande un retiro

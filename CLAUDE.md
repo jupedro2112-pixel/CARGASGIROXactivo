@@ -289,6 +289,7 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   cosas distintas). **IA de comprobantes:** pedir documentos nunca puede dejar en error un comprobante que apagado se leía (carga
   automática perdida): `PROMPT_DOCS` se arma por anclas desde `PROMPT` (si se rompe un ancla baja solo al pedido de siempre),
   `parseJsonLoose` no se toca y, con documentos pedidos, `rawText` lleva solo `_RAW_KEYS` — nunca el texto crudo de la IA.
+  Sin la lista automática de documentos NUESTROS (`own.autoOk === false`) ninguna fuente automática aprende (`own_unknown`, #242c/d).
   Detalle en `docs/ARCHITECTURE.md` §10.6. Test: `node scripts/test-dni-cbu.js`.
 - **Funciones replicadas de PICA ROJA (#208, 2026-10-26):** TODAS arrancan APAGADAS y se prenden desde COMANDOS →
   "🧩 Funciones" (`src/services/featureFlags.js`, `Config['features']`). Toda ruta/cron de Datos IA, Alertas de

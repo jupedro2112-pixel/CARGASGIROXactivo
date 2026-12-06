@@ -8,7 +8,7 @@
 
 ## Sesión 2026-12-06
 
-### 244. 🪪 CBU por DNI — a los clientes de un rango de DNI se les muestra un CBU ESPECIAL (APAGADO de fábrica) — admin-sw v77
+### 244. 🪪 CBU por DNI — a los clientes de un rango de DNI se les muestra un CBU ESPECIAL (APAGADO de fábrica) — admin-sw v78
 **Réplica del #242 / #242b / #242c de AUTOREEMBOLSOSjygactivo** (versión YA AUDITADA allá, dos pasadas). **Estado: en la rama `dni-cbu`
 (en auditoría; pasa a `main` cuando el owner lo decida). Apagado de fábrica: desplegar no cambia nada.** No toca `giroxService.js`, sorteos ni ningún motor de plata.
 La PWA no cambia (sigue v138). En el código los bloques conservan la numeración del origen (`#242 CBU POR DNI`) — ojo: acá `#242` es
@@ -63,11 +63,11 @@ si o si" y "q no confunda el dni del q envia con el banco titular y lo anote mal
 5. `scripts/_mini-mongo.js` (doble de Mongo para tests) se copió del origen: acá no existía y el test lo necesita.
 6. Ningún test de este repo listaba las llaves ni la versión del SW: no hubo que tocar otros tests.
 
-**Test `scripts/test-dni-cbu.js` (340, con control de mutación; eran 299 = el origen, más las correcciones de la auditoría de la
+**Test `scripts/test-dni-cbu.js` (387 con el #242d de abajo; 340 antes, con control de mutación; eran 299 = el origen, más las correcciones de la auditoría de la
 réplica: pedido coherente / rescate / ancla faltante, lista blanca de `rawText`, defensa `autoOk` del comprobante — `skip:'own_unknown'` —
 y el distintivo de la lista ejecutando la ruta real `GET /api/admin/users` rol por rol).** Adaptado: sin `_factsCache` en la lista
 de dependencias; 10 lectores de `getConfig('cbu'` (allá 13); la sección de la IA compara el pedido entero y el texto en vez del
-esquema; `vipBadge` en vez de `platformBadgeHtml`; versiones v77 / v138. No se quitó ninguna verificación.
+esquema; `vipBadge` en vez de `platformBadgeHtml`; versiones v78 / v138. No se quitó ninguna verificación.
 
 **Verificación:** `node --check` de todo lo tocado; `node scripts/check-tdz.js` OK; sin `function` duplicadas en `server.js` ni en
 `admin.js`; los 16 `scripts/test-*.js` exit 0. **E2E local con el server real** (mongod en memoria, 1girox falso, IA falsa, todo en
@@ -84,6 +84,35 @@ lo único que deja el comprobante en error es una respuesta sin ningún objeto J
 modelo real, con el pedido más largo, lee PEOR algún campo de siempre (monto, destino, N° de operación); (2) el webhook de Finpro de punta a
 punta (solo regla + parser, igual que en el origen) y la consulta a Coelsa; (3) el panel en un navegador (se ejecutó el bloque con un
 DOM mínimo en el test); (4) dos instancias a la vez (las escrituras son las condicionales del origen, sin cambios).
+
+**Límite conocido — documento dentro de una clave de siempre:** si la IA escribe un documento DENTRO del texto de una de las 11
+claves de la lectura (por ejemplo `banco: "X (CUIL 20-…)"` o en `titular_origen`), ese texto queda en `Comprobante.rawText` y en el
+campo. No se filtra: pasa exactamente igual con la función apagada (es lo que la IA leyó del comprobante, no lo que se le pidió de más).
+
+**#244c — réplica del #242d del origen (`ffd2128`, ya auditado allá): la misma defensa `own_unknown` en la fuente BANCO + avisos +
+una sola lectura. admin-sw v77 → v78.** Criterio del dueño: ante la duda NO se guarda ningún DNI.
+- **A. Fuente banco:** con la lista automática de documentos NUESTROS sin leer (`own.autoOk === false`) `_dniCbuLearnFromMovement`
+  ya no aprende (`{ op:'none', skip:'own_unknown' }`, con su línea de log). El enganche de la carga sigue SIN `await`.
+- **A + B5. Recorrida:** en ese estado contesta 503 `OWN_UNKNOWN` ANTES de buscar la tanda y sin avanzar el cursor (si recorriera
+  con todo frenado, esas transferencias quedarían salteadas para siempre). El panel muestra solo el motivo ("La recorrida se
+  cortó…"), ya no un "Listo: 0 transferencias" encima, y no sigue pidiendo tras un error.
+- **B / B3. Avisos de la tarjeta:** "NO se toma ningún DNI solo…" mientras `autoOk` es false (nombra el botón "🔎 Tomar DNI de
+  transferencias anteriores", que es el texto real del panel de este repo); y "Hace N h que no se pueden releer…" si la relectura
+  viene fallando hace más de 1 h (`DNI_CBU_OWN_STALE_MS`, `failSince` = primer fallo de la racha; `autoOk` no cambia: se sigue usando
+  la última lista leída).
+- **C. Una sola lectura en curso por instancia** (`_dniCbuOwnAutoBusy` → `_dniCbuOwnAutoRead`, función nueva; sin duplicadas).
+- **Qué se recupera y qué no:** lo salteado del BANCO vuelve tocando la recorrida (camina `BankMovement`); lo salteado de un
+  COMPROBANTE de ese rato NO lo recupera nadie: ese cliente sigue con el CBU de todos (lado seguro) o se le carga el DNI a mano.
+- **Condiciones revisadas en este repo:** `_dniCbuOwnAutoRead` es idéntica a la del origen y tiene TODO dentro del `try` (no puede
+  rechazar); las dos agregaciones llevan `.option({ maxTimeMS: 8000 })`; la conexión que usa `server.js` (`config/database.js`)
+  tiene `socketTimeoutMS: 45000` (una lectura colgada no deja la promesa compartida pendiente para siempre).
+- **Límite conocido (no se cambia):** `autoOk`, `failSince` y los dos avisos son de LA INSTANCIA que atiende la tarjeta; con varias
+  instancias la tarjeta puede no mostrar el problema de otra. `autoOk` arranca en false tras cada deploy: la primera carga
+  automática hace la lectura ahí mismo (sin demorar la carga); solo queda sin aprender si esa lectura falla (se reintenta al minuto).
+- **Test:** 340 → 387 (los 11 grupos de casos y las mutaciones de la guía del #242d, más el caso del panel; el caso propio "el banco
+  sigue enseñando con `autoOk` false" ahora espera `own_unknown`). E2E con server real: apagada idéntica a `main` (20 de 21 salidas;
+  la distinta es `dniCbu:false` en features), prendida 28/28. **No verificado:** el #242d con una base que falle de verdad en un e2e
+  (solo en frío con el bloque real y dobles, igual que en el origen); el panel en un navegador.
 
 **Pendiente conocido (ya existía en `main`, NO es de este cambio y no se tocó):** `POST /api/admin/send-cbu` con un `userId` que no es
 texto (un objeto) contesta 500 en vez de 400. Solo lo puede mandar el staff logueado; no mueve plata.
