@@ -1090,6 +1090,13 @@ const CBU_SP = mkCbu('2850590', '9409418135201'), CBU_ALL = mkCbu('0170099', '22
       }
       // control de mutación
       const mAI = (x, y) => loadAI(mut(aiSrc, x, y));
+      { // el rescate EXIGE la clave principal: objetos sueltos que no son la lectura no se rescatan (queda el error de siempre)
+        const noKey = 'a {"monto":777,"titular_origen":"X"} b {"foo":1}';
+        const r0 = await run(loadAI(aiSrc), noKey);
+        t('IA: con documentos pedidos, objetos sin `es_comprobante` NO se rescatan (error, sin texto crudo ni documentos)', r0.ok === false && !r0.rawText && !r0.payerDocs);
+        t('mutación: el rescate cae al primer objeto cualquiera → se lee algo que no es la lectura (se nota)', (await run(mAI('  return null; // ningún objeto es la LECTURA', "  { const m = /\\{[^{}]*\\}/.exec(text); if (m) { try { return JSON.parse(m[0]); } catch (_) {} } }\n  return null; // ningún objeto es la LECTURA"), noKey)).ok === true);
+        t('IA: el armado del pedido conserva el chequeo de ancla REPETIDA (estático)', /base\.indexOf\(_DOCS_ANCHOR_ASK, i \+ 1\) !== -1/.test(aiSrc));
+      }
       t('mutación: sin el rescate del primer objeto → "dos objetos" queda en error (se nota)', (await run(mAI('if (!parsed && wantDocs) parsed = _firstJsonObject(raw);', ''), RAWS.two)).ok === false);
       t('mutación: el rescate sin respetar strings → las llaves dentro de un string lo rompen (se nota)', !same(await run(mAI("if (ch === '\"') inStr = true;\n    else if (ch === '{') depth++;", "if (ch === '{') depth++;"), RAWS.strings)));
       t('mutación: el rescate sin respetar escapes → una comilla escapada lo rompe (se nota)', same(resc) && resc.bank === 'X" }' && !same(await run(mAI("else if (ch === '\\\\') esc = true;", ''), RAWS.esc)));

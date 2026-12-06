@@ -2190,7 +2190,7 @@ A los clientes cuyo DNI cae en un rango se les muestra un **CBU especial** (cuen
 - Límite: un documento escrito por la IA DENTRO del texto de una clave de siempre (`banco`, `titular_origen`…) queda en `rawText`,
   igual que con la función apagada (no se filtra).
 - Límite: el DNI "por el banco" es el de quien pagó (ver WORKLOG #244, límites conocidos).
-- Test: `node scripts/test-dni-cbu.js` (387, con control de mutación).
+- Test: `node scripts/test-dni-cbu.js` (390, con control de mutación).
 
 ### Candado anti pago doble entre cuentas / bancos (#232, réplica #219 de AUTOREEMBOLSOSjygactivo)
 La idempotencia de cada banco solo vale DENTRO de una cuenta (hgcash: `externalID`; Finpro: `process_id`). Todo camino que mande un retiro

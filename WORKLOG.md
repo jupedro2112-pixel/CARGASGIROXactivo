@@ -63,7 +63,7 @@ si o si" y "q no confunda el dni del q envia con el banco titular y lo anote mal
 5. `scripts/_mini-mongo.js` (doble de Mongo para tests) se copió del origen: acá no existía y el test lo necesita.
 6. Ningún test de este repo listaba las llaves ni la versión del SW: no hubo que tocar otros tests.
 
-**Test `scripts/test-dni-cbu.js` (387 con el #242d de abajo; 340 antes, con control de mutación; eran 299 = el origen, más las correcciones de la auditoría de la
+**Test `scripts/test-dni-cbu.js` (390 con el #242d de abajo y el rescate estricto; 340 antes, con control de mutación; eran 299 = el origen, más las correcciones de la auditoría de la
 réplica: pedido coherente / rescate / ancla faltante, lista blanca de `rawText`, defensa `autoOk` del comprobante — `skip:'own_unknown'` —
 y el distintivo de la lista ejecutando la ruta real `GET /api/admin/users` rol por rol).** Adaptado: sin `_factsCache` en la lista
 de dependencias; 10 lectores de `getConfig('cbu'` (allá 13); la sección de la IA compara el pedido entero y el texto en vez del
@@ -109,7 +109,7 @@ una sola lectura. admin-sw v77 → v78.** Criterio del dueño: ante la duda NO s
 - **Límite conocido (no se cambia):** `autoOk`, `failSince` y los dos avisos son de LA INSTANCIA que atiende la tarjeta; con varias
   instancias la tarjeta puede no mostrar el problema de otra. `autoOk` arranca en false tras cada deploy: la primera carga
   automática hace la lectura ahí mismo (sin demorar la carga); solo queda sin aprender si esa lectura falla (se reintenta al minuto).
-- **Test:** 340 → 387 (los 11 grupos de casos y las mutaciones de la guía del #242d, más el caso del panel; el caso propio "el banco
+- **Test:** 340 → 390 (los 11 grupos de casos y las mutaciones de la guía del #242d, más el caso del panel; el caso propio "el banco
   sigue enseñando con `autoOk` false" ahora espera `own_unknown`). E2E con server real: apagada idéntica a `main` (20 de 21 salidas;
   la distinta es `dniCbu:false` en features), prendida 28/28. **No verificado:** el #242d con una base que falle de verdad en un e2e
   (solo en frío con el bloque real y dobles, igual que en el origen); el panel en un navegador.
