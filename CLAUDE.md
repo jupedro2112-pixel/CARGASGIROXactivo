@@ -397,6 +397,9 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
 
 ## Reglas permanentes del owner (valen en TODOS sus repos)
 
+- **Todo lo de BANCO / CBU se activa desde 🏛️ Bancos — Configuración (owner, 2026-12-15):** "que todo lo que sea BANCO, CBU, etc. se
+  active desde BANCOS CONFIGURACION y no desde COMANDOS". Las llaves y tarjetas de funciones de banco / CBU van en esa sección, nunca en
+  COMANDOS (llaves: sumar a `featureFlags.BANK_KEYS`, bloque 🔌 Funciones de banco). Hoy: CBU por DNI.
 - **CBU por DNI (owner, 2026-12-06):** el DNI del cliente se guarda SIEMPRE como DNI (nunca CUIT/CUIL) y solo del documento de QUIEN
   ENVÍA (nunca del titular / banco que recibe); ante la duda no se guarda nada. El comprobante es fuente válida y activa el CBU especial
   por sí solo ("no va a pasar nunca q fingan un dni falso"). Sin DNI conocido ⇒ el CBU de todos. No cambiarlo sin que el owner lo pida. Y nunca

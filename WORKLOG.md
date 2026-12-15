@@ -4,7 +4,23 @@
 > commit por commit está en `git log --oneline`. Esto captura decisiones, umbrales de
 > negocio y pendientes que NO se ven leyendo el código.
 >
-> **Última actualización: 2026-12-06**
+> **Última actualización: 2026-12-15**
+
+## Sesión 2026-12-15
+
+### 245. 🔌 CBU por DNI se prende en 🏛️ Bancos — Configuración (no en COMANDOS) — admin-sw v79
+**Réplica del #245 de AUTOREEMBOLSOSjygactivo** (commits 74e376e + cf813a6, ya auditados allá). Pedido del owner: "que todo lo que sea
+BANCO, CBU, etc. se active desde BANCOS CONFIGURACION y no desde COMANDOS".
+- La tarjeta 🪪 CBU por DNI (la de UNA cuenta de acá; no se trajo nada del #244 de allá — 3 cuentas con tope) pasa tal cual de COMANDOS
+  a 🏛️ Bancos — Configuración, debajo de "💳 Datos de pago que ve el cliente (CBU)".
+- Bloque nuevo "🔌 Funciones de banco — prender / apagar" encima (solo admin general, oculto de fábrica): `loadBankFeatures` /
+  `saveBankFeatures` en admin.js, llamado desde `loadBanksConfigSection`. Misma llave (`Config['features'].dniCbu`) y misma ruta
+  `/api/admin/features` (el GET suma `bankKeys`); guarda SOLO lo que cambió respecto de lo dibujado y redibuja con la respuesta del POST
+  (sin releer: con varias instancias una relectura podía apagar una llave recién prendida — corrección de la auditoría de allá).
+- `featureFlags.BANK_KEYS = ['dniCbu']` (allá también `pepepay`; acá no hay PEPEPAY). COMANDOS ya no lista ni nombra en "Prendidas" las
+  llaves de banco y no llama más a `loadDniCbuCard()`. Textos del server (etiqueta y 404 FEATURE_OFF) apuntan a Bancos — Configuración.
+- Regla permanente nueva en CLAUDE.md. Tests: `test-dni-cbu.js` 391 OK (enganche de la tarjeta ahora en `loadBankFeatures`, + 3 checks
+  #245, SW v79). Única falla de la suite (`test-sorteos-server.js` B3 "pasada automática dentro de los 50 min") ya fallaba en HEAD.
 
 ## Sesión 2026-12-06
 

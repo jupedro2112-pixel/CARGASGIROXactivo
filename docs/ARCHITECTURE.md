@@ -2108,8 +2108,9 @@ El backfill de `usernameLower` corre en CADA arranque (idempotente) y setea
 
 A los clientes cuyo DNI cae en un rango se les muestra un **CBU especial** (cuenta sin carga automática); al resto, el de siempre.
 
-- **Llaves:** `featureFlags.dniCbu` (COMANDOS → 🧩 Funciones nuevas) + `Config['dniCbu']` (`enabled, desde, hasta, cbu, alias, titular, banco, ownDocs`; tarjeta
-  "🪪 CBU por DNI" en COMANDOS, solo admin general). `dniCbu.normalizeConfig` solo da `active:true` con todo completo y válido.
+- **Llaves:** `featureFlags.dniCbu` (🏛️ Bancos — Configuración → 🔌 Funciones de banco, #245; `featureFlags.BANK_KEYS`, COMANDOS ya no
+  la lista) + `Config['dniCbu']` (`enabled, desde, hasta, cbu, alias, titular, banco, ownDocs`; tarjeta "🪪 CBU por DNI" en 🏛️ Bancos —
+  Configuración, debajo del CBU que ve el cliente, solo admin general). `dniCbu.normalizeConfig` solo da `active:true` con todo completo y válido.
   `_dniCbuActive()` devuelve la config activa o `null`. Sin las dos: no se escribe ningún campo nuevo, no se consulta al usuario en el
   camino del CBU y el pedido a la IA de comprobantes es byte a byte el de antes (verificado contra `main` con el server real).
 - **Archivos:** `src/services/dniCbu.js` (reglas puras, copia exacta del origen), bloque `// ===== #242 CBU POR DNI` … `// ===== fin #242 CBU POR DNI =====`
@@ -2159,8 +2160,10 @@ A los clientes cuyo DNI cae en un rango se les muestra un **CBU especial** (cuen
   `comunidad`, publicistas y clientes ⇒ 403. `GET /api/admin/users` suma `cbuSpecial` (`_dniCbuDecorateUsers`) solo a esos roles.
 - **Notas internas del chat:** las reciben todos los roles del panel (incluida `comunidad`) ⇒ no llevan el DNI, ni enmascarado.
 - **Panel:** cartel `#chatDniCbuBanner` (tras `chatFraudBanner`; `renderDniCbuBanner` desde `loadUserInfo`), distintivo en Usuarios
-  (`dniCbuBadgeHtml`, después de la medalla VIP), tarjeta `dniCbuHeader` / `dniCbuForm` en COMANDOS (`loadDniCbuCard` desde
-  `loadFeaturesCard`). Botones por `data-dc-*`, nada del cliente dentro de un `onclick`. La PWA no cambia.
+  (`dniCbuBadgeHtml`, después de la medalla VIP), tarjeta `dniCbuHeader` / `dniCbuForm` en 🏛️ Bancos — Configuración
+  (#245; `loadDniCbuCard` desde `loadBankFeatures`, que llama `loadBanksConfigSection`). El bloque 🔌 `bankFeaturesForm` (solo admin
+  general) usa la misma ruta `/api/admin/features` (el GET trae `bankKeys`) y al guardar manda SOLO las llaves que cambiaron respecto de
+  lo dibujado y redibuja con la respuesta del POST (sin releer: otra instancia puede tener la memoria de 30 s vieja). Botones por `data-dc-*`, nada del cliente dentro de un `onclick`. La PWA no cambia.
 
 **Trampas:**
 - Todo lugar NUEVO que muestre o valide el CBU frente al cliente pasa por `_cbuForUser`; no leer `Config['cbu']` directo.
