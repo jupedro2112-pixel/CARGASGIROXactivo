@@ -916,7 +916,9 @@ decidiendo solo `lastTouchCampaign`, que se escribe únicamente con fbc válido.
   viceversa). El bonus va como segunda llamada (`vip-depbonus-<txId>`); el mensaje al
   cliente refleja el resultado REAL y si el bonus falla → alerta adminOnly.
   Consume PromoBonus vigente y movimiento hgcash
-  pendiente del mismo monto (`hgcashConsumeOnManualDeposit`). Mensajes `/sys_deposit*`,
+  pendiente del mismo monto (`hgcashConsumeOnManualDeposit`, #247: corre DESPUÉS del
+  `Transaction.create` y con await, solo si el agente no eligió movimiento; si algo tira entre
+  la acreditación y el create, el catch de la ruta lo corre igual). Mensajes `/sys_deposit*`,
   `/sys_reminder`, `/sys_install_app`, `/sys_recover_100`.
 - **Finpro (#217–#219, banco PARALELO a hgcash; réplica de #368–#370 de AUTOGIROXcompartido):**
   `src/services/finproService.js` (copia 1:1 del gemelo; cliente único: `X-API-Key`/`X-API-Secret`
@@ -1856,7 +1858,9 @@ El backfill de `usernameLower` corre en CADA arranque (idempotente) y setea
 - **Vínculos banco↔carga (#183):** una transferencia = UNA acreditación. Cualquier flujo
   nuevo que acredite plata que entró por hgcash **o Finpro** tiene que dejar `BankMovement.transactionId`
   + `chargeSource` y `Transaction.metadata.movementId` (o `origin:'otro_banco'`), o el cierre
-  diario lo marca como diferencia. La carga asignada SIEMPRE va por `hgcashAutoCarga({assign})`
+  diario lo marca como diferencia (#247: el cierre también reconoce el vínculo desde el lado del
+  movimiento — `BankMovement.transactionId` = id de la carga — y persiste `metadata.movementId`).
+  La carga asignada SIEMPRE va por `hgcashAutoCarga({assign})`
   (nunca un `depositToUser` suelto: perdería el candado por coelsa y la reference `vip-hg-*`).
   `_emitHgcashUpdate(kind, movementId)` con movementId para que la bandeja se actualice en vivo.
   Nombres de modelos/endpoints/funciones del panel = los del gemelo AUTOREEMBOLSOS (#155):

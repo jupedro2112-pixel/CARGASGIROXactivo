@@ -2560,7 +2560,7 @@ async function hgcashConsumeOnManualDeposit(userId, username, amount, txId = nul
       { new: true }
     );
     if (!claimed) return false;
-    if (txId) { Transaction.updateOne({ id: txId }, { $set: { 'metadata.movementId': target.movementId } }).catch(() => {}); }
+    if (txId) { await Transaction.updateOne({ id: txId }, { $set: { 'metadata.movementId': target.movementId } }).catch(() => {}); } // #162: la Transaction ya existe (se llama después del create)
     _emitHgcashUpdate('cargado', target.movementId);
 
     if (target.matchedComprobanteId) {
@@ -11818,6 +11818,9 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
   // fuera del try para poder revertirlo en el catch si la carga no se confirmó.
   let _loteClaim = null;
   let _loteMult = null;
+  // (réplica #162) Consumo de la transferencia por monto / titular que queda PENDIENTE hasta crear la Transaction: si algo
+  // tira entre la acreditación y el create, el catch lo corre igual (como antes) para que la transferencia no quede libre.
+  let _consumeAfterCreate = null;
   try {
     const { userId, username, amount, description } = req.body;
     let bonus = req.body.bonus || 0; // #189: puede pisarse con los bonos PENDIENTES del cliente (abajo)
@@ -12080,9 +12083,11 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
           } });
         } catch (linkErr) { logger.warn(`[bank] no se pudo vincular la carga manual al movimiento ${_bankMovementId}: ${linkErr.message}`); }
         _emitHgcashUpdate('cargado', _bankMovementId);
-      } else {
-        hgcashConsumeOnManualDeposit(user.id, user.username, parseFloat(amount), _depTxId).catch(() => {});
       }
+      // (réplica #162 de AUTOREEMBOLSOSjygactivo) Si el agente NO eligió movimiento, el consumo por monto / titular
+      // (`hgcashConsumeOnManualDeposit`) corre DESPUÉS de crear la Transaction (más abajo): antes corría acá, sin
+      // esperar, y su vínculo del lado de la carga (metadata.movementId) no encontraba la Transaction todavía.
+      if (!_bankClaimed) _consumeAfterCreate = { userId: user.id, username: user.username, amount: parseFloat(amount), txId: _depTxId };
 
       // ROI de las estrategias: si el depósito incluyó bono, marcamos el
       // PromoBonus vigente del usuario como usado y guardamos el monto de
@@ -12402,6 +12407,17 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
         timestamp: new Date()
       });
       if (_dcDepAcct) _dniCbuUsageTouch(); // #244: la próxima decisión relee lo cargado (ya con esta carga)
+      // (réplica #162 de AUTOREEMBOLSOSjygactivo) hgcash/Finpro: si el agente NO eligió movimiento, buscar la transferencia por
+      // monto / titular y vincularla en los DOS lados (movimiento.transactionId + Transaction.metadata.movementId). Corre
+      // DESPUÉS del Transaction.create: antes corría antes y el vínculo del lado de la carga se perdía → el cierre diario la
+      // marcaba "carga sin transferencia" y el CBU por DNI (#244) la contaba. Nunca hace fallar la carga.
+      if (_consumeAfterCreate) {
+        const _ca = _consumeAfterCreate; _consumeAfterCreate = null;
+        try {
+          const _consumed = await hgcashConsumeOnManualDeposit(_ca.userId, _ca.username, _ca.amount, _ca.txId);
+          if (_consumed && _dcDepAcct) _dniCbuUsageTouch(); // #244: ya no cuenta (quedó vinculada a una transferencia)
+        } catch (_) {}
+      }
 
       // Registrar bonificación como transacción separada solo si fue acreditada correctamente en JUGAYGANA.
       // #206: si el bono salió de un pendiente (ruleta / instalar app) ya quedó su Bonificación
@@ -12490,6 +12506,8 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
   } catch (error) {
     if (_bankClaimed) _bankReleaseClaim(_bankMovementId, _bankClaimed).catch(() => {}); // #183
     if (_loteClaim) revertAutoPromoPercent(_loteClaim).catch(() => {}); // #191
+    // (réplica #162) la carga ya se acreditó pero falló antes de crear la Transaction: consumir la transferencia igual (como antes).
+    if (_consumeAfterCreate) { const _ca = _consumeAfterCreate; _consumeAfterCreate = null; hgcashConsumeOnManualDeposit(_ca.userId, _ca.username, _ca.amount, _ca.txId).catch(() => {}); }
     console.error('Error realizando depósito:', error);
     res.status(500).json({ error: 'Error del servidor' });
   }

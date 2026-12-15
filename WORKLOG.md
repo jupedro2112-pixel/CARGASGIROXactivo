@@ -8,6 +8,25 @@
 
 ## Sesión 2026-12-15
 
+### 247. 🏦 Carga manual — vincular la transferencia DESPUÉS de crear la carga (réplica del #162 de AUTOREEMBOLSOSjygactivo)
+- **Causa:** en `POST /api/admin/deposit`, si el agente NO eligió movimiento, `hgcashConsumeOnManualDeposit(...)` corría sin
+  esperar ANTES del `Transaction.create` (cientos de líneas antes). Marcaba el `BankMovement` como `manual_charged` con
+  `transactionId` y hacía `Transaction.updateOne({id}, metadata.movementId)`, que no encontraba la carga (todavía no existía).
+- **Efecto:** la carga quedaba sin `metadata.movementId`; el movimiento ya tenía `transactionId`, así que el cierre diario
+  (`consumedUnlinked` exige `transactionId:null`) no podía revincularla → "carga_sin_transferencia" falsa todos los días. Y el
+  CBU por DNI (#246) contaba esa carga en el tope de la cuenta especial (filtra por `metadata.movementId: null`).
+- **Fix (sin tocar ningún movimiento de plata):** (1) el consumo corre DESPUÉS del `Transaction.create` (tras el enganche
+  `_dniCbuUsageTouch()`), con `await` dentro de `try` (nunca hace fallar la carga), misma condición (`!_bankClaimed`), mismos
+  argumentos y mismo id. Si vinculó y la carga estaba marcada para el CBU por DNI, se vuelve a invalidar la memoria de lo cargado.
+  Red: si algo tira entre la acreditación y el create (antes el consumo ya había corrido), el `catch` de la ruta lo corre igual
+  (`_consumeAfterCreate`), para que la transferencia no quede libre para una auto-carga. El `Transaction.updateOne` interno ahora se
+  espera. Nada entre la posición vieja y el create dependía del consumo (mensajes, bonos, PromoBonus, `_dniCbuDepositAcct`).
+  (2) El cierre (`bankCloseService.js`) reconoce el vínculo desde el lado del movimiento (`BankMovement.transactionId` = id de la
+  carga) y persiste `metadata.movementId` (`linkedByClose`): los cierres ya marcados se limpian al recalcular. La parte (3) del #162
+  (reintento automático) NO se porta.
+- **Test:** `node scripts/test-dni-cbu.js` (5 chequeos nuevos #162). Todos los `scripts/test-*.js` OK salvo `test-sorteos-server.js`
+  (falla de antes). Para las diferencias viejas: 🏦 Banco → Cierre → Recalcular.
+
 ### 246. 🪪 CBU por DNI — hasta 3 CUENTAS ESPECIALES con tope diario / mensual y rotación (APAGADO de fábrica) — admin-sw v80
 
 **Réplica del #244 de AUTOREEMBOLSOSjygactivo** (commit a4fb8c4, ya auditado allá; las correcciones de esa auditoría vienen

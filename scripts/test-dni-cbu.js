@@ -1389,6 +1389,17 @@ const CBU_SP = mkCbu('2850590', '9409418135201'), CBU_ALL = mkCbu('0170099', '22
     const depR = between(srv, "app.post('/api/admin/deposit'", "\n});\n");
     t('#244 enganche: la carga manual pregunta a qué cuenta especial va ANTES de crear la Transaction y la anota (clave + CBU)', depR.indexOf('const _dcDepAcct = await _dniCbuDepositAcct(user, _bankOrigin, _bankClaimed ? _bankMovementId : null);') > 0 && depR.indexOf('_dcDepAcct ? { dniCbuAcct: _dcDepAcct.key, dniCbuCbu: _dcDepAcct.cbu } : {}') > depR.indexOf('const _dcDepAcct') && depR.indexOf('_dcDepAcct') < depR.indexOf("type: 'deposit',"));
     t('#244 (auditoría L4) enganche: la memoria de lo cargado se invalida DESPUÉS de crear la Transaction de la carga', depR.indexOf('if (_dcDepAcct) _dniCbuUsageTouch();') > depR.indexOf("type: 'deposit',") && !/_dniCbuUsageCache\.(at|freshUntil) = 0/.test(between(block, 'async function _dniCbuDepositAcct(', '\n}\n')));
+    { // réplica #162 de AUTOREEMBOLSOSjygactivo: el consumo de la transferencia corre DESPUÉS de crear la carga (y esperado)
+      const iCreate = depR.indexOf("type: 'deposit',"), iCall = depR.indexOf('await hgcashConsumeOnManualDeposit(');
+      const calls = depR.split('hgcashConsumeOnManualDeposit(').length - 1;
+      const cons = between(srv, 'async function hgcashConsumeOnManualDeposit(', '\n}\n');
+      const close = read('src/services/bankCloseService.js');
+      t('#162 carga manual: el consumo de la transferencia corre DESPUÉS de Transaction.create, con await y dentro de try', iCreate > 0 && iCall > iCreate && /try \{\s*const _consumed = await hgcashConsumeOnManualDeposit\(/.test(depR.slice(iCreate)) && !/hgcashConsumeOnManualDeposit\(user\.id[^\n]*\.catch\(/.test(depR.slice(0, iCreate)));
+      t('#162 carga manual: solo si el agente NO eligió movimiento, y el catch lo corre si la carga tiró antes del create (2 llamadas)', /if \(!_bankClaimed\) _consumeAfterCreate = \{/.test(depR) && calls === 2 && /if \(_consumeAfterCreate\) \{ const _ca = _consumeAfterCreate; _consumeAfterCreate = null; hgcashConsumeOnManualDeposit\(/.test(depR));
+      t('#162 consumo: el vínculo del lado de la carga se espera (la Transaction ya existe)', /await Transaction\.updateOne\(\{ id: txId \}, \{ \$set: \{ 'metadata\.movementId'/.test(cons));
+      t('#162 cierre: reconoce el vínculo desde el movimiento (transactionId) y persiste metadata.movementId', /BankMovement\.find\(\{ transactionId: \{ \$in: txIds \} \}\)/.test(close) && /if \(byTx\.has\(t\.id\)\)/.test(close) && close.indexOf('if (byTx.has(t.id))') < close.indexOf("if (md.origin === 'otro_banco')"));
+      t('#162 CBU por DNI: una carga vinculada a una transferencia no cuenta (filtro metadata.movementId null)', /'metadata\.movementId': null/.test(between(srv, 'async function _dniCbuUsageRead(', '\n}\n')));
+    }
     t('#244 enganche: el comprobante al especial guarda a qué cuenta fue', /bankMatchStatus: 'special_cbu', toApiBank: false, \.\.\.\(_dcAcct \? \{ dniCbuAcct: _dcAcct, dniCbuCbu: _dcAcctCbu \} : \{\}\)/.test(srv));
     t('#244 (réplica) este repo no tiene PEPEPAY: no hay lista `_ppOurCbuSet` que deba incluir las cuentas especiales', !/_ppOurCbuSet/.test(srv));
     t('#244 modelos: Transaction con índice PARCIAL por la marca; Comprobante.dniCbuAcct sin default', /'metadata\.dniCbuAcct': 1, timestamp: 1 \}, \{ name: 'dniCbuAcct_ts', partialFilterExpression/.test(read('src/models/Transaction.js')) && /dniCbuAcct: \{ type: String \}/.test(read('src/models/Comprobante.js')));
