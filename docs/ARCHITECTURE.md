@@ -916,9 +916,9 @@ decidiendo solo `lastTouchCampaign`, que se escribe únicamente con fbc válido.
   viceversa). El bonus va como segunda llamada (`vip-depbonus-<txId>`); el mensaje al
   cliente refleja el resultado REAL y si el bonus falla → alerta adminOnly.
   Consume PromoBonus vigente y movimiento hgcash
-  pendiente del mismo monto (`hgcashConsumeOnManualDeposit`, #247: corre DESPUÉS del
-  `Transaction.create` y con await, solo si el agente no eligió movimiento; si algo tira entre
-  la acreditación y el create, el catch de la ruta lo corre igual). Mensajes `/sys_deposit*`,
+  pendiente del mismo monto (`hgcashConsumeOnManualDeposit`; #247: se lanza apenas se acredita —
+  reclama la transferencia — y se espera DESPUÉS del `Transaction.create`, donde se persiste
+  `metadata.movementId` leyendo el movimiento con `transactionId` = id de la carga). Mensajes `/sys_deposit*`,
   `/sys_reminder`, `/sys_install_app`, `/sys_recover_100`.
 - **Finpro (#217–#219, banco PARALELO a hgcash; réplica de #368–#370 de AUTOGIROXcompartido):**
   `src/services/finproService.js` (copia 1:1 del gemelo; cliente único: `X-API-Key`/`X-API-Secret`

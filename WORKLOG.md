@@ -15,17 +15,20 @@
 - **Efecto:** la carga quedaba sin `metadata.movementId`; el movimiento ya tenía `transactionId`, así que el cierre diario
   (`consumedUnlinked` exige `transactionId:null`) no podía revincularla → "carga_sin_transferencia" falsa todos los días. Y el
   CBU por DNI (#246) contaba esa carga en el tope de la cuenta especial (filtra por `metadata.movementId: null`).
-- **Fix (sin tocar ningún movimiento de plata):** (1) el consumo corre DESPUÉS del `Transaction.create` (tras el enganche
-  `_dniCbuUsageTouch()`), con `await` dentro de `try` (nunca hace fallar la carga), misma condición (`!_bankClaimed`), mismos
-  argumentos y mismo id. Si vinculó y la carga estaba marcada para el CBU por DNI, se vuelve a invalidar la memoria de lo cargado.
-  Red: si algo tira entre la acreditación y el create (antes el consumo ya había corrido), el `catch` de la ruta lo corre igual
-  (`_consumeAfterCreate`), para que la transferencia no quede libre para una auto-carga. El `Transaction.updateOne` interno ahora se
-  espera. Nada entre la posición vieja y el create dependía del consumo (mensajes, bonos, PromoBonus, `_dniCbuDepositAcct`).
+- **Fix (sin tocar ningún movimiento de plata):** (1) el consumo se sigue LANZANDO donde estaba (misma condición `!_bankClaimed`,
+  mismos argumentos y mismo id): así reclama la transferencia apenas se acreditó la carga, como siempre. Diferencia con el origen
+  (que movió la llamada entera después del create): moverla abría una ventana de segundos (mensajes, lectura de saldo) con la
+  transferencia todavía `pending` y sin Transaction de la carga manual, en la que una auto-carga podía tomar la misma transferencia
+  (las guardas de "carga manual sin vínculo" no la ven si la Transaction no existe). La promesa queda en `_consumeP` y DESPUÉS del
+  `Transaction.create` (tras el enganche `_dniCbuUsageTouch()`) se espera con `await` dentro de `try`; si vinculó, se lee el
+  movimiento con `transactionId` = id de la carga y se persiste `metadata.movementId` (solo si estaba vacío). Si la carga quedó
+  marcada para el CBU por DNI se vuelve a invalidar la memoria de lo cargado (deja de contar). Nada entre la posición de la llamada
+  y el create dependía del vínculo del lado de la carga (mensajes, bonos, PromoBonus, `_dniCbuDepositAcct`, que ya recibe `null`).
   (2) El cierre (`bankCloseService.js`) reconoce el vínculo desde el lado del movimiento (`BankMovement.transactionId` = id de la
   carga) y persiste `metadata.movementId` (`linkedByClose`): los cierres ya marcados se limpian al recalcular. La parte (3) del #162
   (reintento automático) NO se porta.
-- **Test:** `node scripts/test-dni-cbu.js` (5 chequeos nuevos #162). Todos los `scripts/test-*.js` OK salvo `test-sorteos-server.js`
-  (falla de antes). Para las diferencias viejas: 🏦 Banco → Cierre → Recalcular.
+- **Test:** `node scripts/test-dni-cbu.js` (4 chequeos nuevos #162, probados por mutación). Todos los `scripts/test-*.js` OK salvo
+  `test-sorteos-server.js` (falla de antes). Para las diferencias viejas: 🏦 Banco → Cierre → Recalcular.
 
 ### 246. 🪪 CBU por DNI — hasta 3 CUENTAS ESPECIALES con tope diario / mensual y rotación (APAGADO de fábrica) — admin-sw v80
 

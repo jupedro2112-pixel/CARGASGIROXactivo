@@ -1389,14 +1389,13 @@ const CBU_SP = mkCbu('2850590', '9409418135201'), CBU_ALL = mkCbu('0170099', '22
     const depR = between(srv, "app.post('/api/admin/deposit'", "\n});\n");
     t('#244 enganche: la carga manual pregunta a qué cuenta especial va ANTES de crear la Transaction y la anota (clave + CBU)', depR.indexOf('const _dcDepAcct = await _dniCbuDepositAcct(user, _bankOrigin, _bankClaimed ? _bankMovementId : null);') > 0 && depR.indexOf('_dcDepAcct ? { dniCbuAcct: _dcDepAcct.key, dniCbuCbu: _dcDepAcct.cbu } : {}') > depR.indexOf('const _dcDepAcct') && depR.indexOf('_dcDepAcct') < depR.indexOf("type: 'deposit',"));
     t('#244 (auditoría L4) enganche: la memoria de lo cargado se invalida DESPUÉS de crear la Transaction de la carga', depR.indexOf('if (_dcDepAcct) _dniCbuUsageTouch();') > depR.indexOf("type: 'deposit',") && !/_dniCbuUsageCache\.(at|freshUntil) = 0/.test(between(block, 'async function _dniCbuDepositAcct(', '\n}\n')));
-    { // réplica #162 de AUTOREEMBOLSOSjygactivo: el consumo de la transferencia corre DESPUÉS de crear la carga (y esperado)
-      const iCreate = depR.indexOf("type: 'deposit',"), iCall = depR.indexOf('await hgcashConsumeOnManualDeposit(');
-      const calls = depR.split('hgcashConsumeOnManualDeposit(').length - 1;
-      const cons = between(srv, 'async function hgcashConsumeOnManualDeposit(', '\n}\n');
+    { // réplica #162 de AUTOREEMBOLSOSjygactivo: el vínculo de la transferencia del lado de la carga se deja DESPUÉS de crearla
+      const iCreate = depR.indexOf("type: 'deposit',"), after = iCreate > 0 ? depR.slice(iCreate) : '', before = iCreate > 0 ? depR.slice(0, iCreate) : '';
       const close = read('src/services/bankCloseService.js');
-      t('#162 carga manual: el consumo de la transferencia corre DESPUÉS de Transaction.create, con await y dentro de try', iCreate > 0 && iCall > iCreate && /try \{\s*const _consumed = await hgcashConsumeOnManualDeposit\(/.test(depR.slice(iCreate)) && !/hgcashConsumeOnManualDeposit\(user\.id[^\n]*\.catch\(/.test(depR.slice(0, iCreate)));
-      t('#162 carga manual: solo si el agente NO eligió movimiento, y el catch lo corre si la carga tiró antes del create (2 llamadas)', /if \(!_bankClaimed\) _consumeAfterCreate = \{/.test(depR) && calls === 2 && /if \(_consumeAfterCreate\) \{ const _ca = _consumeAfterCreate; _consumeAfterCreate = null; hgcashConsumeOnManualDeposit\(/.test(depR));
-      t('#162 consumo: el vínculo del lado de la carga se espera (la Transaction ya existe)', /await Transaction\.updateOne\(\{ id: txId \}, \{ \$set: \{ 'metadata\.movementId'/.test(cons));
+      t('#162 carga manual: el consumo se lanza solo si el agente NO eligió movimiento (reclama la transferencia como antes) y no se tira a la basura',
+        /\} else \{[\s\S]{0,600}?_consumeP = hgcashConsumeOnManualDeposit\(user\.id, user\.username, parseFloat\(amount\), _depTxId\)\.catch\(\(\) => false\);/.test(before) && (depR.split('hgcashConsumeOnManualDeposit(').length - 1) === 1);
+      t('#162 carga manual: DESPUÉS de Transaction.create se espera el consumo (await, dentro de try) y se persiste metadata.movementId desde el movimiento',
+        /if \(_consumeP\) \{\s*try \{\s*if \(await _consumeP\) \{\s*const _cm = await BankMovement\.findOne\(\{ transactionId: _depTxId \}\)/.test(after) && /await Transaction\.updateOne\(\{ id: _depTxId, 'metadata\.movementId': null \}, \{ \$set: \{ 'metadata\.movementId': _cm\.movementId \} \}\)/.test(after) && after.indexOf('if (_consumeP)') > after.indexOf('_dniCbuUsageTouch();'));
       t('#162 cierre: reconoce el vínculo desde el movimiento (transactionId) y persiste metadata.movementId', /BankMovement\.find\(\{ transactionId: \{ \$in: txIds \} \}\)/.test(close) && /if \(byTx\.has\(t\.id\)\)/.test(close) && close.indexOf('if (byTx.has(t.id))') < close.indexOf("if (md.origin === 'otro_banco')"));
       t('#162 CBU por DNI: una carga vinculada a una transferencia no cuenta (filtro metadata.movementId null)', /'metadata\.movementId': null/.test(between(srv, 'async function _dniCbuUsageRead(', '\n}\n')));
     }
