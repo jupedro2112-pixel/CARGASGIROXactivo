@@ -2164,6 +2164,23 @@ A los clientes cuyo DNI cae en un rango se les muestra un **CBU especial** (cuen
   (#245; `loadDniCbuCard` desde `loadBankFeatures`, que llama `loadBanksConfigSection`). El bloque 🔌 `bankFeaturesForm` (solo admin
   general) usa la misma ruta `/api/admin/features` (el GET trae `bankKeys`) y al guardar manda SOLO las llaves que cambiaron respecto de
   lo dibujado y redibuja con la respuesta del POST (sin releer: otra instancia puede tener la memoria de 30 s vieja). Botones por `data-dc-*`, nada del cliente dentro de un `onclick`. La PWA no cambia.
+- **Varias cuentas especiales con tope y rotación (WORKLOG #246 = réplica del #244 de AUTOREEMBOLSOSjygactivo; en el código figura
+  como `#244`):** `Config['dniCbu'].accounts[]` (hasta 3, clave fija por fila `s1`–`s3`, `limitDay` / `limitMonth` en pesos o null,
+  `paused`) + `onAllFull` (`normal` = todas llenas ⇒ el CBU de todos, `why:'full'`; `restart` = otra vuelta: tope DIARIO × vuelta, el
+  MENSUAL es duro). Lo guardado con la forma vieja de una cuenta ⇒ `s1` sin topes; el valor nuevo repite arriba (`cbu`, `alias`, …) la
+  1ª cuenta SIN pausar. `dniCbu.pickAccount(cfg, usage)` elige SIN estado la primera sin pausar que no llegó al tope; `_cbuForUser` la
+  muestra y la anota (sin await, condicional) en `User.cbuShownKey` / `cbuShownCbu` / `cbuShownAt` (select:false). Lo cargado:
+  `_dniCbuDepositAcct(user, _bankOrigin, movementId)` en `POST /api/admin/deposit` (antes del `Transaction.create`; nunca tira ni frena)
+  marca `metadata.dniCbuAcct` + `dniCbuCbu` según el comprobante especial de las últimas 24 h (`Comprobante.dniCbuAcct` / `dniCbuCbu`,
+  los pone `analyzeComprobanteFromMessage`) o la cuenta mostrada, SIEMPRE por CBU (las filas se pueden reordenar); no marca las elegidas
+  de la bandeja (`_bankClaimed`) ni origen `hgcash` (`dniCbu.NOT_SPECIAL_ORIGINS`; `sin_movimiento` y sin origen SÍ cuentan). Después del
+  create, `_dniCbuUsageTouch()`. `_dniCbuUsage` agrega hoy / mes ARGENTINO (`dniCbu.artBounds`) las marcadas sin `metadata.movementId`
+  (índice parcial `dniCbuAcct_ts` en Transaction); `usageForCfg` las asigna a cada cuenta por su CBU (cambiar el CBU de una fila arranca
+  de cero). Memoria 20 s por instancia (con generación), una lectura a la vez, 5 s sin reintentar tras un fallo (usa lo último leído
+  ≤ 5 min); sin lectura ⇒ la primera cuenta sin pausar. Tarjeta: 3 filas con "Hoy / Mes / 🟢 EN USO (vuelta N)", selector "Cuando TODAS
+  llegan al tope" y avisos; el cartel del chat dice qué cuenta se le mostró. Todas las cuentas especiales (pausadas incluidas) son CBU /
+  titular NUESTROS (`_dniCbuOwn`) y un comprobante a cualquiera nace `special_cbu`. Sin PEPEPAY ni IA de auditoría acá: esos dos
+  enganches del origen no existen. Despliegue por tandas: no tocar la tarjeta 🪪 mientras convivan instancias viejas.
 
 **Trampas:**
 - Todo lugar NUEVO que muestre o valide el CBU frente al cliente pasa por `_cbuForUser`; no leer `Config['cbu']` directo.
@@ -2173,6 +2190,9 @@ A los clientes cuyo DNI cae en un rango se les muestra un **CBU especial** (cuen
 - Un documento de Finpro sin marca o sin clave inequívoca no se usa; no volver a deducir "vino de Coelsa" por descarte.
 - No poner `await` a `_dniCbuAfterComprobante` / `_dniCbuLearnFromMovement` en los flujos de carga.
 - No sumar el CBU especial a `Config['cbu']`, la rotación ni las cuentas de un banco: dejaría de ser "sin carga automática".
+- (#246) Un flujo NUEVO de carga manual que pueda recibir plata de una cuenta especial tiene que marcar la Transaction con
+  `_dniCbuDepositAcct` (+ `_dniCbuUsageTouch()` después del create); si no, esa plata no cuenta para el tope y la rotación se queda
+  corta. La marca solo cuenta SIN `metadata.movementId`. La clave de cuenta es la fila del panel: no reordenar las filas en el código.
 - `special_cbu` es un valor nuevo de `Comprobante.bankMatchStatus`: quien liste comprobantes "sin matchear" tiene que saber que existe.
 - El DNI no va en claro a logs, notas, webhooks, exports ni respuestas a la app. Nunca escribir `dni: null` (usar `$unset`).
 - Si se cambia `PROMPT` de la IA de comprobantes: `PROMPT_DOCS` se arma por dos anclas (`\n\nRespondé ÚNICAMENTE con un objeto JSON
