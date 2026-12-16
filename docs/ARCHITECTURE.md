@@ -1925,7 +1925,7 @@ El backfill de `usernameLower` corre en CADA arranque (idempotente) y setea
 ## 10. Interruptores de funciones y modo de registro (#208, réplica de PICAROJA30)
 
 - **`src/services/featureFlags.js`** — `Config['features']` = `{ datosIa, fraudRadar, notifCenter, autopilot,
-  stories, legacyNotifs }`, **todo `false` por default**, cache 30 s por proceso. `isOn(name)`, `getAll()`,
+  stories, legacyNotifs, sorteos, dniCbu, sharedLedger }`, **todo `false` por default**, cache 30 s por proceso. `isOn(name)`, `getAll()`,
   `set(patch, by)`. Rutas `GET/POST /api/admin/features` (POST solo admin general). Hooks `onFeaturesChanged(fn)`
   en server.js (p. ej. limpiar lo que una función programó al apagarla). Panel: COMANDOS → "🧩 Funciones"; los
   `.nav-item[data-feature]` se esconden si el flag está OFF (`applyFeatureNav`). Regla: **toda función replicada de
@@ -2315,3 +2315,25 @@ Cualquier rol del panel menos `comunidad` cambia la cuenta que ve el cliente con
 `POST /api/admin/bank-in-use` (`_bankCanSwitch`). Todo cambio MANUAL (ese botón, la barra, o "USAR ESTA" en las cards de hgcash/Finpro)
 queda en `Config['bankSwitchLog']` vía `_bankSwitchLog` (quién, rol, hora, de cuál a cuál); se lee con `GET /api/admin/bank-in-use/log`.
 Un camino nuevo que cambie la cuenta en uso a mano tiene que llamar a `_bankSwitchLog`.
+
+### 10.7 Registro compartido entre apps (#251 — réplica del #251 de AUTOREEMBOLSOSjygactivo) — APAGADO de fábrica
+
+`src/services/sharedLedger.js` (copia byte a byte del origen: es el PROTOCOLO común entre apps; ninguna función tira, contesta `{unavailable}`) +
+bloque `// ===== #251 REGISTRO COMPARTIDO` … `fin` de `server.js` (antes de la bandeja del banco). Segunda conexión de mongoose, perezosa,
+`BANK_SHARED_URI` (se lee después de cargar los secrets; nunca en un log ni en el panel).
+
+- **Llaves:** `featureFlags.sharedLedger` (🏛️ Bancos — Configuración) + `Config['sharedLedger'].mode` (`warn` de fábrica | `block`).
+- **Colecciones de la base común:** `transfers` (`_id` = clave; `app`, `state` `claimed` → `charged`, `token`; TTL 180 d), `receipts` (imagen /
+  COELSA), `unlinked` (cargas a mano sin transferencia, 3 d), `people` (hash de titular → apps donde cargó), `apps` (latido), `events`. Titulares, CUIT
+  y CBU van como sha256 (minimización, no anonimato). Los usuarios van en claro.
+- **Claves:** `c:<COELSA>` y `m:<banco>:<movementId>` (`movementId` = id del aviso de hgcash, o `fp:…` de Finpro). Se reclaman todas o ninguna. Cambiar cómo se
+  arma un `movementId`, `_normName`, `_bankFromKey` o el mínimo de letras rompe la coincidencia con las otras apps (el test lo compara).
+- **Reclamo:** `_sharedClaim` antes de `girox.depositToUser` en `hgcashAutoCarga` (automática y asignada) y en `POST /api/admin/deposit` (transferencia
+  elegida, o la de `_hgManualCandidate`). `_sharedRelease` solo si no se llegó a llamar a la plataforma o `_sharedNotCharged(result)` (4xx salvo 408 /
+  429): un corte o 5xx queda tomado y la otra app lo manda a revisión.
+- **Frena (`block`):** ya CARGADA en otra app ⇒ `duplicate` + `BankMovement.sharedTakenBy`; tomada sin terminar o base caída ⇒ `needs_review`.
+  Asignada con la base caída: se puede forzar. Manual con la base caída: carga con nota. Manual con transferencia ajena: 409 `SHARED_TAKEN`; se puede
+  confirmar (`sharedForce`) solo si el cajero NO la eligió, y entonces queda excluida del consumo posterior.
+- **`_sharedSyncTick` (1 min):** anota lo cargado acá en los últimos 3 días (`sharedSync`: `ok` | `conflict` = POSIBLE CARGA DOBLE, chat + Telegram),
+  marca lo pendiente que cargó otra app y lee el historial de titulares (`Config['sharedledgerpeople']`).
+- **Reclamo sin terminar de otra app:** 🏦 Banco → "🔓 Soltar" (admin general; más de 30 min y nunca algo ya cargado).

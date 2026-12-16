@@ -8,6 +8,23 @@
 
 ## Sesión 2026-12-16
 
+### 251. 🔗 Registro compartido de transferencias entre apps (réplica del #251 de AUTOREEMBOLSOSjygactivo; APAGADO de fábrica)
+Las apps del dueño comparten banco y ninguna sabía si una transferencia ya se había cargado en otra. Con la llave `sharedLedger` (🏛️ Bancos —
+Configuración) toda carga de una transferencia del banco la reclama en una base de Mongo chica y aparte (`BANK_SHARED_URI` en los secrets; nombre
+de la app = dominio de `PUBLIC_BASE_URL` o `BANK_SHARED_APP`) antes de ir a 1girox. Modo `warn` (de fábrica: avisa y carga igual) o `block` (frena).
+**Apagada, todo sigue igual.** Solo se replicó el #251 (nada de los #252 / #253 de allá).
+- **Caminos que reclaman:** `hgcashAutoCarga` (automática hgcash / Finpro, reintentos y asignada desde la bandeja) y la carga manual.
+- **Diferencias con el origen:** (1) 1girox no informa `ambiguous`: se suelta solo con un rechazo limpio (`_sharedNotCharged`: 4xx salvo 408 / 429,
+  o ni se mandó); corte, timeout, 429 o 5xx ⇒ queda tomada acá (los reintentos propios la vuelven a conseguir). (2) En la carga manual no hay reserva
+  previa: `_hgManualCandidate` (la búsqueda de siempre, ahora aparte y de solo lectura) dice qué transferencia reclamar; si el cajero fuerza, queda
+  excluida del consumo. (3) `featureFlags.isOn` contesta "apagada" con la base caída: si estaba prendida se confirma leyendo la base. (4) Una
+  transferencia propia en duda que después cargó otra app se marca pero no se cierra sola (`takenFrom` / texto del corte). (5) Si frena, devuelve el
+  bono de lote reservado.
+- **Sin cambios a propósito:** cómo reintenta la carga automática tras un corte y cómo vuelve la transferencia a la bandeja en la manual.
+- **Qué NO cubre:** CBU sin API (especial por DNI, manual), fichas cargadas directo en 1girox, apps no conectadas, y Finpro sin COELSA con un id distinto
+  en cada app. Detalle en `docs/ARCHITECTURE.md` §10.7. Test: `node scripts/test-shared-ledger.js`. Panel v81.
+- **Pendiente del owner:** cargar `BANK_SHARED_URI` en los secrets, prender la llave y dejarla en modo aviso un tiempo antes de frenar.
+
 ### 250. 🔒 Registro público — ya no se queda con un jugador de 1girox que existe (robo de cuentas) — réplica #279c de BUFFALOGIROX
 **Causa:** el alta pública llama a `girox.syncUserToPlatform`; si el username YA existía en 1girox (y no en la base) devolvía
 `success + alreadyExists` y la ruta creaba la cuenta local VINCULADA con la clave del que se registraba, sin probar la del jugador

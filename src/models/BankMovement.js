@@ -83,6 +83,9 @@ const bankMovementSchema = new mongoose.Schema({
   matchedUserId: { type: String, default: null },
   matchedUsername: { type: String, default: null },
   matchedComprobanteId: { type: String, default: null },
+  // #251 registro compartido entre apps (sin default: solo se escriben con la función prendida)
+  sharedSync: { type: String },    // 'ok' = anotada en la base común | 'conflict' = otra app ya la tenía (posible carga doble)
+  sharedTakenBy: { type: String }, // la app que la cargó
   // #183 Bandeja del banco / cierre diario (réplica del #155 del gemelo)
   chargeSource: { type: String, default: null },   // auto | assigned (bandeja) | manual_link (carga manual anclada) | legacy_amount (consumo por monto) | legacy_name (retro-vínculo por titular) | close_link (vinculado por el cierre)
   transactionId: { type: String, default: null, index: true }, // Transaction.id de la acreditación vinculada

@@ -11,7 +11,7 @@
  * (e) versiones de los SW de este repo (panel v78, PWA v138). Agregado en la auditoría de la réplica: pedido con documentos como UN
  * pedido coherente + rescate del primer objeto + ancla faltante, lista blanca de `rawText`, defensa `autoOk` y la lista por rol.
  * #246 (réplica del #244 de AUTOREEMBOLSOSjygactivo, sección 11): hasta 3 cuentas especiales con tope y rotación. Adaptado: sin
- * PEPEPAY acá (el enganche `_ppOurCbuSet` se reemplaza por un chequeo de que no existe) y panel v80.
+ * PEPEPAY acá (el enganche `_ppOurCbuSet` se reemplaza por un chequeo de que no existe) y panel v81.
  */
 'use strict';
 const fs = require('fs'), path = require('path');
@@ -1206,15 +1206,15 @@ const CBU_SP = mkCbu('2850590', '9409418135201'), CBU_ALL = mkCbu('0170099', '22
     const bfm = await runBf(mut(admBlock, "if (failed) { if (st)", "if (false) { if (st)"));
     t('mutación (#242d panel): sin ese corte el "Listo" tapa el error → se nota', bfm.toasts.some((x) => /^Listo/.test(x[0])));
   }
-  t('panel: versión del SW del panel v80 (#246)', /CACHE_VERSION = 'v80'/.test(read('public/admin-sw.js')));
+  t('panel: versión del SW del panel v81 (#251)', /CACHE_VERSION = 'v81'/.test(read('public/admin-sw.js')));
   t('PWA: no se tocó (sigue en v138 y no conoce el DNI ni el modo)', /CACHE_VERSION = 'v138'/.test(read('public/firebase-messaging-sw.js')) && !/dniCbu|cbuMode|cbuSpecial/.test(read('public/js/ui.js') + read('public/js/app.js') + read('public/index.html')));
   // ===== #245 — la tarjeta y la llave viven en 🏛️ Bancos — Configuración (no en COMANDOS)
   {
     const secOf = (id) => { const i = html.indexOf('id="' + id + '"'); const k = html.lastIndexOf('<section id="', i); return html.slice(k + 13, html.indexOf('"', k + 13)); };
     t('#245: la tarjeta 🪪 y el bloque 🔌 Funciones de banco están en Bancos — Configuración', secOf('dniCbuForm') === 'banksConfigSection' && secOf('dniCbuHeader') === 'banksConfigSection' && secOf('bankFeaturesForm') === 'banksConfigSection' && secOf('dniCbuInfo') === 'banksConfigSection');
-    t('#245: COMANDOS ya no lista las llaves de banco y Bancos guarda SOLO esas', /\.filter\(\(k\) => !bankKeys\.includes\(k\)\)/.test(adm) && /const _BANK_FEATURE_KEYS = \['dniCbu'\];/.test(adm) && /if \(_BANK_FEATURE_KEYS\.includes\(k\) && !!c\.checked !== \(_bankFeaturesShown\[k\] === true\)\) features\[k\]/.test(adm) && /_renderBankFeatures\(after, /.test(adm) && !/saveBankFeatures[\s\S]{0,2500}?\n\s+loadBankFeatures\(\);/.test(between(adm, 'async function saveBankFeatures(', '\n}\n')) && /loadBankFeatures\(\); \/\/ #245/.test(adm) && /window\.saveBankFeatures = saveBankFeatures/.test(adm) && /onclick="saveBankFeatures\(\)"/.test(html) && !/loadDniCbuCard\(\)/.test(between(adm, 'async function loadFeaturesCard(', '\n}\n')));
+    t('#245: COMANDOS ya no lista las llaves de banco y Bancos guarda SOLO esas', /\.filter\(\(k\) => !bankKeys\.includes\(k\)\)/.test(adm) && /const _BANK_FEATURE_KEYS = \['dniCbu', 'sharedLedger'\];/.test(adm) && /if \(_BANK_FEATURE_KEYS\.includes\(k\) && !!c\.checked !== \(_bankFeaturesShown\[k\] === true\)\) features\[k\]/.test(adm) && /_renderBankFeatures\(after, /.test(adm) && !/saveBankFeatures[\s\S]{0,2500}?\n\s+loadBankFeatures\(\);/.test(between(adm, 'async function saveBankFeatures(', '\n}\n')) && /loadBankFeatures\(\); \/\/ #245/.test(adm) && /window\.saveBankFeatures = saveBankFeatures/.test(adm) && /onclick="saveBankFeatures\(\)"/.test(html) && !/loadDniCbuCard\(\)/.test(between(adm, 'async function loadFeaturesCard(', '\n}\n')));
     const ffSrc = read('src/services/featureFlags.js');
-    t('#245: el server dice cuáles son las llaves de banco', /const BANK_KEYS = Object\.freeze\(\['dniCbu'\]\);/.test(ffSrc) && /module\.exports = \{ BANK_KEYS,/.test(ffSrc) && /bankKeys: featureFlags\.BANK_KEYS/.test(srv) && !/dniCbu: 'CBU por DNI \(tarjeta 🪪 en COMANDOS/.test(ffSrc));
+    t('#245: el server dice cuáles son las llaves de banco', /const BANK_KEYS = Object\.freeze\(\['dniCbu', 'sharedLedger'\]\);/.test(ffSrc) && /module\.exports = \{ BANK_KEYS,/.test(ffSrc) && /bankKeys: featureFlags\.BANK_KEYS/.test(srv) && !/dniCbu: 'CBU por DNI \(tarjeta 🪪 en COMANDOS/.test(ffSrc));
   }
   // =====================================================================================================================
   // 11) #244 — HASTA 3 CUENTAS ESPECIALES con tope diario / mensual y rotación (acá #246; origen #244 de AUTOREEMBOLSOSjygactivo)
@@ -1393,7 +1393,7 @@ const CBU_SP = mkCbu('2850590', '9409418135201'), CBU_ALL = mkCbu('0170099', '22
       const iCreate = depR.indexOf("type: 'deposit',"), after = iCreate > 0 ? depR.slice(iCreate) : '', before = iCreate > 0 ? depR.slice(0, iCreate) : '';
       const close = read('src/services/bankCloseService.js');
       t('#162 carga manual: el consumo se lanza solo si el agente NO eligió movimiento (reclama la transferencia como antes) y no se tira a la basura',
-        /\} else \{[\s\S]{0,600}?_consumeP = hgcashConsumeOnManualDeposit\(user\.id, user\.username, parseFloat\(amount\), _depTxId\)\.catch\(\(\) => false\);/.test(before) && (depR.split('hgcashConsumeOnManualDeposit(').length - 1) === 1);
+        /\} else \{[\s\S]{0,600}?_consumeP = hgcashConsumeOnManualDeposit\(user\.id, user\.username, parseFloat\(amount\), _depTxId, _shNotThis\)\.catch\(\(\) => false\);/.test(before) && (depR.split('hgcashConsumeOnManualDeposit(').length - 1) === 1);
       t('#162 carga manual: DESPUÉS de Transaction.create se espera el consumo (await, dentro de try) y se persiste metadata.movementId desde el movimiento',
         /if \(_consumeP\) \{\s*try \{\s*(?:\/\/[^\n]*\n\s*)?await _consumeP;\s*const _cm = await BankMovement\.findOne\(\{ transactionId: _depTxId \}\)/.test(after) && /await Transaction\.updateOne\(\{ id: _depTxId, 'metadata\.movementId': null \}, \{ \$set: \{ 'metadata\.movementId': _cm\.movementId \} \}\)/.test(after) && after.indexOf('if (_consumeP)') > after.indexOf('_dniCbuUsageTouch();'));
       t('#162 cierre: reconoce el vínculo desde el movimiento (transactionId) y persiste metadata.movementId', /BankMovement\.find\(\{ transactionId: \{ \$in: txIds \} \}\)/.test(close) && /if \(byTx\.has\(t\.id\)\)/.test(close) && close.indexOf('if (byTx.has(t.id))') < close.indexOf("if (md.origin === 'otro_banco')"));
