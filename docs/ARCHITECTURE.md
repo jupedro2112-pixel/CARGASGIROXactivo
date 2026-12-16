@@ -2329,11 +2329,18 @@ bloque `// ===== #251 REGISTRO COMPARTIDO` … `fin` de `server.js` (antes de la
 - **Claves:** `c:<COELSA>` y `m:<banco>:<movementId>` (`movementId` = id del aviso de hgcash, o `fp:…` de Finpro). Se reclaman todas o ninguna. Cambiar cómo se
   arma un `movementId`, `_normName`, `_bankFromKey` o el mínimo de letras rompe la coincidencia con las otras apps (el test lo compara).
 - **Reclamo:** `_sharedClaim` antes de `girox.depositToUser` en `hgcashAutoCarga` (automática y asignada) y en `POST /api/admin/deposit` (transferencia
-  elegida, o la de `_hgManualCandidate`). `_sharedRelease` solo si no se llegó a llamar a la plataforma o `_sharedNotCharged(result)` (4xx salvo 408 /
-  429): un corte o 5xx queda tomado y la otra app lo manda a revisión.
+  elegida, o la de `_hgManualCandidate`). `_sharedRelease` solo si no se llegó a llamar a la plataforma o `_sharedNotCharged(result)` (4xx con
+  código de 1girox, o 422; nunca 408 / 409 / 425 / 429 ni un 403 HTML): un corte o 5xx queda tomado y la otra app lo manda a revisión.
 - **Frena (`block`):** ya CARGADA en otra app ⇒ `duplicate` + `BankMovement.sharedTakenBy`; tomada sin terminar o base caída ⇒ `needs_review`.
   Asignada con la base caída: se puede forzar. Manual con la base caída: carga con nota. Manual con transferencia ajena: 409 `SHARED_TAKEN`; se puede
-  confirmar (`sharedForce`) solo si el cajero NO la eligió, y entonces queda excluida del consumo posterior.
+  confirmar (`sharedForce`) solo si el cajero NO la eligió, y entonces queda excluida del consumo posterior (`_shNotThis`, lista)
+  y se busca y reclama la SIGUIENTE transferencia igual (#251b). `shadow_matched` (24 h) es candidata solo con el registro prendido.
+- **Candidata no elegida (no está reservada):** se suelta con `_sharedReleaseManual`, solo si sigue con el mismo estado e intentos con que se la vio (la
+  automática de esta app puede estar pagándola con ese reclamo); si no, queda tomada hasta que se cargue o se use "Soltar".
+- **Intento propio sin resolver (`_sharedDoubt`: `chargeAttempts > 0`, texto de corte o `SIN CONFIRMAR`):** si otra app la cargó, el ciclo solo pone
+  `sharedTakenBy`; la automática la deja en `needs_review` con nota; se cierra (`duplicate`, con la duda en `chargeError`) al asignarla o forzarla una
+  persona. `_sharedMarkDoubt` escribe `SIN CONFIRMAR` en una carga a mano dudosa.
+- **Carga a mano sin transferencia:** `_sharedNoteUnlinked` anota `c:<COELSA>` como cargada si hay un único comprobante que coincide y no se forzó.
 - **`_sharedSyncTick` (1 min):** anota lo cargado acá en los últimos 3 días (`sharedSync`: `ok` | `conflict` = POSIBLE CARGA DOBLE, chat + Telegram),
   marca lo pendiente que cargó otra app y lee el historial de titulares (`Config['sharedledgerpeople']`).
 - **Reclamo sin terminar de otra app:** 🏦 Banco → "🔓 Soltar" (admin general; más de 30 min y nunca algo ya cargado).

@@ -6478,7 +6478,8 @@ async function sharedRelease(movementId) {
     try {
         const r = await authFetch('/api/admin/shared-ledger/release', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ movementId }) });
         const j = await r.json().catch(() => ({}));
-        showToast(!r.ok ? (j.error || 'No se pudo') : (j.released ? 'Suelta: ya la podés asignar' : 'No se soltó: ya figura cargada o la tomaron hace menos de 30 minutos'), r.ok && j.released ? 'success' : 'error');
+        showToast(!r.ok ? (j.error || 'No se pudo') : (j.released ? 'Suelta: ya la podés asignar' : j.gone ? 'Ya no la tiene tomada ninguna app: la podés asignar' : j.charged ? 'No se soltó: la otra app YA la cargó' : 'No se soltó: la tomaron hace menos de 30 minutos'), r.ok && (j.released || j.gone) ? 'success' : 'error');
+        if (r.ok && (j.released || j.gone)) loadBankTray();
     } catch (_) { showToast('Error de conexión', 'error'); }
 }
 async function sharedRemoveApp(name) {

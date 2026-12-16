@@ -297,7 +297,8 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
 - **Registro compartido entre apps (#251, réplica del #251 de AUTOREEMBOLSOSjygactivo; APAGADO de fábrica, llave `sharedLedger` +
   `Config['sharedLedger'].mode` `warn`|`block`):** todo camino NUEVO que acredite una transferencia del banco llama a `_sharedClaim` justo antes de
   `girox.depositToUser` y suelta (`_sharedRelease`, con `await`) SOLO si la carga seguro no salió (`_sharedNotCharged`: un corte / 429 / 5xx NO es un
-  rechazo). Decide solo ENTRE apps: no reemplaza a `claiming`, `HgcashCharge` ni la reference. `src/services/sharedLedger.js` es copia byte a byte del
+  rechazo; la candidata que el cajero no eligió, con `_sharedReleaseManual`). Una transferencia con un intento propio sin resolver (`_sharedDoubt`)
+  nunca se cierra callada como `duplicate`. Decide solo ENTRE apps: no reemplaza a `claiming`, `HgcashCharge` ni la reference. `src/services/sharedLedger.js` es copia byte a byte del
   origen (protocolo común): no tocarlo en una sola app, ni cambiar el formato de `movementId`, `_normName` o `_bankFromKey`. `BANK_SHARED_URI` va en los
   secrets, nunca en el repo, el panel ni un log. No renombrar `// ===== #251 REGISTRO COMPARTIDO` / su `fin`. Detalle en `docs/ARCHITECTURE.md` §10.7.
   Test: `node scripts/test-shared-ledger.js`.

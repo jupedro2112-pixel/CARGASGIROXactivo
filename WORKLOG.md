@@ -8,6 +8,19 @@
 
 ## Sesión 2026-12-16
 
+### 251b. 🔗 Registro compartido: correcciones de la auditoría independiente (sigue APAGADO; apagado, todo igual)
+- **Forzar con dos transferencias iguales:** la segunda se consumía sin mirar el registro. Ahora cada una se reclama y las tomadas se saltean.
+- **Carga a mano ANTES del aviso del banco:** con UN solo comprobante de ese monto y COELSA queda anotada como cargada (no si se forzó).
+- **Banco en modo sombra:** la carga a mano también reclama y vincula lo que está en sombra de las últimas 24 h.
+- **Atraso en la sincronización:** se anota primero lo más nuevo.
+- **Rechazo de una carga a mano sin transferencia elegida:** no se suelta el reclamo si la automática de esta misma app la tomó en el medio.
+- **Intento propio sin resolver** (`chargeAttempts > 0`, texto de corte o `SIN CONFIRMAR`): si otra app la cargó, ni el ciclo ni la automática la
+  cierran calladas (queda en revisión + nota de posible carga doble); se cierra, con la duda escrita, cuando la asigna o la fuerza una persona.
+- **Carga a mano dudosa** (corte / 5xx, también con la base común caída): la transferencia queda con "SIN CONFIRMAR: verificar en la plataforma".
+- **Panel (v82):** una carga correcta limpia el "tomada (sin terminar)…"; "Soltar" dice si ya no la tiene nadie (y limpia) o si ya está cargada.
+- **De más, por prudencia:** un 4xx sin código de 1girox (403 de Cloudflare), 409 y 425 ya no cuentan como rechazo limpio.
+- Test: `node scripts/test-shared-ledger.js` (109).
+
 ### 251. 🔗 Registro compartido de transferencias entre apps (réplica del #251 de AUTOREEMBOLSOSjygactivo; APAGADO de fábrica)
 Las apps del dueño comparten banco y ninguna sabía si una transferencia ya se había cargado en otra. Con la llave `sharedLedger` (🏛️ Bancos —
 Configuración) toda carga de una transferencia del banco la reclama en una base de Mongo chica y aparte (`BANK_SHARED_URI` en los secrets; nombre

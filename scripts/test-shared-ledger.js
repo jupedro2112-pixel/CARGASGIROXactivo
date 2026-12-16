@@ -16,6 +16,7 @@ const hit = (d, q) => Object.keys(q || {}).every((k) => {
   if (k === '$or') return q.$or.some((s) => hit(d, s));
   const c = q[k], v = get(d, k);
   if (c === null) return v == null;
+  if (c instanceof RegExp) return typeof v === 'string' && c.test(v);
   if (typeof c !== 'object' || c instanceof Date) return V(v) === V(c);
   return Object.keys(c).every((o) => { const x = c[o];
     if (o === '$in') return x.some((y) => (y === null ? v == null : V(y) === V(v)) || (Array.isArray(v) && v.includes(y)));
@@ -63,7 +64,7 @@ function mkApp(name, over) {
     mov: coll('movementId'), comp: coll('id'), tx: coll('id'), charge: coll('chargeKey'), user: coll('id', [{ id: 'u1', username: 'juan1', role: 'user', isActive: true }, { id: 'u2', username: 'otro2', role: 'user', isActive: true }]) };
   Object.assign(W, over);
   const stub = () => { const f = function () { return Promise.resolve(null); }; return f; };
-  const env = { process: { env: { BANK_SHARED_APP: name } }, console: { log() {}, error(...z) { if (process.env.DEBUG) console.log(...z); }, warn() {} }, Date, Math, Number, String, Object, Array, Set, Map, Promise, JSON, Error, isNaN, parseInt, parseFloat, RegExp, undefined,
+  const env = { process: { env: { BANK_SHARED_APP: name } }, console: { log() {}, error(...z) { if (process.env.DEBUG) console.log(...z); }, warn() {} }, Date, Math, Number, String, Boolean, Object, Array, Set, Map, Promise, JSON, Error, isNaN, parseInt, parseFloat, RegExp, undefined,
     sharedLedger: ledger, BankMovement: W.mov, Comprobante: W.comp, Transaction: W.tx, HgcashCharge: W.charge, User: W.user, Command: coll('name'), Message: coll('id'),
     featureFlags: { KEY: 'features', isOn: async (k) => !W.cfgDown && !!W.flags[k] }, Config: { findOne: ({ key }) => ({ select: () => ({ lean: async () => { if (W.cfgDown) throw new Error('base'); const v = key === 'features' ? W.flags : W.cfg[Object.keys(W.cfg).find((k) => k.toLowerCase() === key)]; return v === undefined ? null : { value: v }; } }) }) }, getConfig: async (k, d) => (k in W.cfg ? W.cfg[k] : d), onFeaturesChanged: (f) => { W.onFlags = f; }, setConfig: async (k, v) => { W.cfg[k] = v; return true; },
     _emitAdminOnlyChatNote: async (id, u, c) => { W.notes.push(c); }, logger: { info() {}, warn(m) { W.warn = (W.warn || []).concat(m); }, error() {} }, telegramAlert: { isEnabled: () => true, esc: (x) => x, send: async (m) => { W.tg.push(m); } },
@@ -132,7 +133,7 @@ const tick = () => new Promise((r) => setTimeout(r, 15));
   t('resultado dudoso ⇒ queda tomada: la otra NO carga (a revisión, no "duplicada")', r.reason === 'shared_taken' && b.m('m1').matchStatus === 'needs_review');
   [a, b] = pair('block'); a.plat = async () => { throw new Error('corte'); }; await a.load(mk('m1'), null); await tick(); r = await b.load(mk('m1'), null); t('excepción ambigua ⇒ queda tomada', r.reason === 'shared_taken');
   for (const [n, o] of [['503', { httpStatus: 503 }], ['429', { httpStatus: 429 }], ['límite local', { httpStatus: null, code: 'rate_limited_local' }]]) { [a, b] = pair('block'); a.plat = async () => ({ success: false, error: 'x', ...o }); await a.load(mk('m1'), null); r = await b.load(mk('m1'), null); t('la plataforma contestó ' + n + ' ⇒ queda tomada', r.reason === 'shared_taken'); }
-  t('rechazo limpio = 4xx (salvo 408 / 429) o ni siquiera se mandó', [404, 422, 403].every((x) => a.F._sharedNotCharged({ httpStatus: x })) && [408, 429, 500, 502, null, undefined].every((x) => !a.F._sharedNotCharged({ httpStatus: x })) && a.F._sharedNotCharged({ code: 'not_configured', httpStatus: null }) && a.F._sharedNotCharged({ code: 'invalid_amount' }) && !a.F._sharedNotCharged(null));
+  t('rechazo limpio = 4xx (salvo 408 / 429) o ni siquiera se mandó', [404, 422, 403].every((x) => a.F._sharedNotCharged({ httpStatus: x, code: 'player_not_found' })) && a.F._sharedNotCharged({ httpStatus: 422, code: 'http_422' }) && !a.F._sharedNotCharged({ httpStatus: 403, code: 'http_403' }) && [408, 409, 425, 429, 500, 502, null, undefined].every((x) => !a.F._sharedNotCharged({ httpStatus: x, code: 'x' })) && a.F._sharedNotCharged({ code: 'not_configured', httpStatus: null }) && a.F._sharedNotCharged({ code: 'invalid_amount' }) && !a.F._sharedNotCharged(null));
   [a, b] = pair('block'); a.plat = async () => CORTE; a.comp.rows.push({ ...comp }); await a.load(mk('m1'), comp);
   t('un corte sigue reintentándose ACÁ como siempre (pendiente, sin candado)', a.m('m1').matchStatus === 'pending' && a.charge.rows.length === 0 && a.comp.rows[0].bankMatchStatus === 'pending' && a.m('m1').chargeAttempts === 1, a.m('m1'));
   a.plat = async () => ({ success: true, data: {} }); r = await a.load(a.m('m1'), a.comp.rows[0]); t('…y el reintento propio no se frena con su mismo reclamo, con la MISMA reference', r.ok && a.paid.length === 1 && a.refs.length === 2 && a.refs[0] === a.refs[1], [r, a.refs]);
@@ -228,6 +229,70 @@ const tick = () => new Promise((r) => setTimeout(r, 15));
   t('B5: si falla la lectura del modo, "frenar" no baja a "aviso"', r.go === false && r.mode === 'block');
   a.cfgDown = false; a.cfg.sharedledgerpeople = { done: true }; await a.onFlags({ changed: ['sharedLedger'], after: { sharedLedger: true } }); t('B2: al volver a prenderla relee el historial', !a.cfg.sharedledgerpeople.done);
   shared.collection('apps').rows.push({ _id: 'vieja.com', at: new Date(0) }, { _id: 'viva.com', at: new Date() }); t('solo se saca una app sin señal', (await a.ledger.removeApp('viva.com')).removed === 0 && (await a.ledger.removeApp('vieja.com')).removed === 1);
+
+  // ── #251b (auditoría de la réplica) ──
+  const cz = 'XJ8G7V957G41YMXDNEMPYR', notesOf = (w, re) => w.notes.filter((n) => re.test(n)).length, rowsOf = () => ((shared.cs.transfers || {}).rows || []);
+  const two = () => [mk('m1', { matchedUserId: 'u1', coelsaCode: 'A'.repeat(20) + '1', createdAt: new Date() }), mk('m2', { matchedUserId: 'u1', coelsaCode: 'A'.repeat(20) + '2', createdAt: new Date(Date.now() - 60000) })];
+  // C1
+  [a, b] = pair('block'); await a.ledger.claim('a.com', a.ledger.transferKeys(two()[0]), {}); b.mov.rows.push(...two()); await b.call(D, { userId: 'u1', amount: 5000, sharedForce: true }); await tick();
+  t('C1: forzada con otra igual LIBRE ⇒ usa la segunda y la reclama', b.paid.length === 1 && b.m('m1').matchStatus === 'pending' && b.m('m2').matchStatus === 'manual_charged' && rowsOf().filter((x) => x.app === 'b.com').length === 2, [b.mov.rows, rowsOf()]);
+  [a, b] = pair('block'); for (const m of two()) await a.ledger.markCharged('a.com', a.ledger.transferKeys(m), {}); b.mov.rows.push(...two()); await b.call(D, { userId: 'u1', amount: 5000, sharedForce: true }); await tick();
+  t('C1: forzada con las DOS en otra app ⇒ no consume ninguna y deja nota de las dos', b.paid.length === 1 && ['m1', 'm2'].every((x) => b.m(x).matchStatus === 'duplicate') && notesOf(b, /YA SE CARGÓ/) === 2, b.mov.rows);
+  [a, b] = pair('block'); for (const m of two()) await a.ledger.claim('a.com', a.ledger.transferKeys(m), {}); b.mov.rows.push(...two()); await b.call(D, { userId: 'u1', amount: 5000, sharedForce: true }); await tick();
+  t('C1: forzada con las DOS solo tomadas ⇒ carga una vez, no consume ninguna y siguen a la vista', b.paid.length === 1 && b.notes.filter((n) => /la está cargando/.test(n)).length === 2 && ['m1', 'm2'].every((x) => b.m(x).matchStatus === 'pending' && /^tomada/.test(b.m(x).chargeError)), [b.notes, b.mov.rows]);
+  // C2
+  [a, b] = pair('block'); a.comp.rows.push({ ...comp, coelsaCode: cz }); await a.call(D, { userId: 'u1', amount: 5000 }); await tick(); r = await b.load(mk('m1'), null);
+  t('C2: a mano ANTES del aviso del banco ⇒ la otra app ya no la carga', a.paid.length === 1 && b.paid.length === 0 && r.reason === 'shared_taken', [a.notes, r]);
+  r = await a.load(mk('m1'), null); t('C2: …y en la misma app el registro no la frena', r.reason !== 'shared_taken', r);
+  for (const [n, body, comps] of [['forzada ("es otra")', { sharedForce: true }, [{ ...comp, coelsaCode: cz }]], ['con dos comprobantes iguales', {}, [{ ...comp, coelsaCode: cz }, { ...comp, id: 'c2', coelsaCode: 'B' + cz.slice(1) }]], ['con el monto sin leer', {}, [{ ...comp, amount: null, coelsaCode: cz }]]]) {
+    [a, b] = pair('block'); a.comp.rows.push(...comps); await a.call(D, { userId: 'u1', amount: 5000, ...body }); await tick(); t('C2: ' + n + ' no anota ninguna', a.paid.length === 1 && !rowsOf().length, rowsOf()); }
+  [a, b] = pair(); await a.load(mk('m1'), null); await a.F._sharedSyncTick(); b.comp.rows.push({ ...comp, coelsaCode: cz }); await b.call(D, { userId: 'u1', amount: 5000 }); await tick();
+  t('C2: si otra app ya la cargó (modo aviso) ⇒ alerta de carga doble', b.paid.length === 1 && b.tg.length === 1 && notesOf(b, /POSIBLE CARGA DOBLE/) === 1, b.notes);
+  // C3
+  const shd = () => mk('m1', { matchedUserId: 'u1', matchStatus: 'shadow_matched', createdAt: new Date() });
+  [a, b] = pair('block'); a.mov.rows.push(shd()); await a.call(D, { userId: 'u1', amount: 5000 }); await tick(); r = await b.load(mk('m1'), null);
+  t('C3: banco en sombra: la carga a mano queda registrada y vinculada', a.m('m1').matchStatus === 'manual_charged' && r.reason === 'shared_taken' && b.paid.length === 0, a.mov.rows);
+  [a, b] = pair('block'); a.flags.sharedLedger = false; a.mov.rows.push(shd()); await a.call(D, { userId: 'u1', amount: 5000 }); await tick(); t('C3: …con el registro apagado no la toca', a.paid.length === 1 && a.m('m1').matchStatus === 'shadow_matched');
+  [a, b] = pair('block'); a.mov.rows.push({ ...shd(), createdAt: new Date(Date.now() - 25 * 3600000) }); await a.call(D, { userId: 'u1', amount: 5000 }); await tick(); t('C3: …ni una de más de 24 h', a.paid.length === 1 && a.m('m1').matchStatus === 'shadow_matched');
+  // C4
+  [a, b] = pair('block'); for (let z = 0; z < 250; z++) a.mov.rows.push(mk('v' + z, { coelsaCode: null, matchStatus: 'auto_charged', createdAt: new Date(Date.now() - 7200000), chargedAt: new Date(Date.now() - 7200000) })); a.mov.rows.push(mk('nueva', { coelsaCode: null, matchStatus: 'auto_charged', createdAt: new Date(), chargedAt: new Date() })); await a.F._sharedSyncTick();
+  t('C4: con atraso se anota primero lo más nuevo', a.m('nueva').sharedSync === 'ok');
+  // C5: la automática de la MISMA app toma la candidata mientras la carga a mano espera a la plataforma, y la manual sale rechazada
+  for (const [n, plat] of [['rechazada', async () => RECHAZO], ['que falla antes de la plataforma', null]]) {
+    [a, b] = pair('block'); a.mov.rows.push(mk('m1', { matchedUserId: 'u1' })); const W = a; let go; const gate = new Promise((z) => { go = z; }); let soltó = 0; const rel0 = W.ledger.release; W.ledger.release = (...z) => { soltó++; return rel0(...z); };
+    W.plat = async (u) => (u === 'juan1' && W.refs[W.refs.length - 1].startsWith('vip-dep-') ? (await gate, plat ? plat() : null) : { success: true, data: {} });
+    if (!plat) W.env.claimAutoPromoPercent = async (u, who) => { if (who === 'cajero' && !W.seen) { W.seen = 1; await gate; throw new Error('base'); } return {}; };
+    const pm = W.call(D, { userId: 'u1', amount: 5000 }); await tick(); const ra = await W.load(mk('m1', { matchedUserId: 'u1' }), null); go(); await pm; await tick(); r = await b.load(mk('m1'), null);
+    t('C5: manual ' + n + ' mientras la automática paga esa misma ⇒ no se suelta', ra.ok && W.paid.length === 1 && r.reason === 'shared_taken' && b.paid.length === 0 && soltó === 0, [ra, r, soltó, rowsOf()]); }
+  [a, b] = pair('block'); a.plat = async () => RECHAZO; a.mov.rows.push(mk('m1', { matchedUserId: 'u1' })); await a.call(D, { userId: 'u1', amount: 5000 }); t('C5: si nadie la tocó, sí se suelta', !rowsOf().length && a.m('m1').matchStatus === 'pending');
+  { [a, b] = pair('block'); a.plat = async () => RECHAZO; a.mov.rows.push(mk('m1', { matchedUserId: 'u1' })); const rel = a.ledger.release; a.ledger.release = async (...z) => { a.m('m1').matchStatus = 'claiming'; return rel(...z); }; await a.call(D, { userId: 'u1', amount: 5000 }); t('C5: si la toman justo al soltar, se vuelve a reclamar', rowsOf().length === 2 && rowsOf().every((x) => x.app === 'a.com'), rowsOf()); }
+  // C6
+  [a, b] = pair('block'); await a.ledger.markCharged('a.com', ['m:hgcash:m1'], { username: 'ana' }); b.mov.rows.push(mk('m1', { matchedUserId: 'u1', chargeAttempts: 1, chargeError: 'algo raro' })); await b.F._sharedSyncTick();
+  t('C6: el ciclo no cierra una con un intento propio sin resolver', b.m('m1').matchStatus === 'pending' && b.m('m1').sharedTakenBy === 'a.com', b.m('m1'));
+  t('C6: …y la consulta del ciclo trae chargeAttempts', /select\('movementId provider coelsaCode matchStatus chargeError chargeAttempts'\)/.test(srv));
+  r = await b.call(D, { userId: 'u1', amount: 5000 }); t('C6: a mano ⇒ 409 que avisa la duda, sin cerrarla', r.code === 409 && r.j.canForce && /SIN CONFIRMAR/.test(r.j.error) && b.m('m1').matchStatus === 'pending' && b.paid.length === 0, [r, b.m('m1')]);
+  r = await b.call(D, { userId: 'u1', amount: 5000, sharedForce: true }); t('C6: forzada ⇒ carga y la cierra conservando la duda, con nota', b.paid.length === 1 && b.m('m1').matchStatus === 'duplicate' && /ya cargada en a\.com.*SIN CONFIRMAR/.test(b.m('m1').chargeError) && notesOf(b, /POSIBLE CARGA DOBLE/) === 1, [r, b.m('m1')]);
+  r = await b.call(D, { userId: 'u1', amount: 5000 }); t('C6: …y no repite el 409 para siempre', r.code === 200, r);
+  [a, b] = pair('block'); await a.ledger.markCharged('a.com', ['m:hgcash:m1'], {}); b.comp.rows.push({ ...comp }); b.mov.rows.push(mk('m1', { chargeAttempts: 1 })); r = await b.load(b.m('m1'), b.comp.rows[0]);
+  t('C6: la automática tampoco la cierra callada (a revisión, con nota)', r.reason === 'shared_taken' && b.m('m1').matchStatus === 'needs_review' && /SIN CONFIRMAR/.test(b.m('m1').chargeError) && notesOf(b, /POSIBLE CARGA DOBLE/) === 1 && b.charge.rows.length === 0, b.m('m1'));
+  r = await b.load(b.m('m1'), null); t('C6: …y al asignarla una persona queda cerrada con la duda escrita', r.reason === 'shared_taken' && b.m('m1').matchStatus === 'duplicate' && /SIN CONFIRMAR/.test(b.m('m1').chargeError) && b.paid.length === 0, b.m('m1'));
+  // C7
+  for (const [n, body, plat] of [['elegida', { movementId: 'm1' }, async () => CORTE], ['sin elegir', {}, async () => CORTE], ['elegida, con excepción', { movementId: 'm1' }, async () => { throw new Error('corte'); }]]) {
+    [a, b] = pair('block'); sharedDown = true; a.plat = plat; a.mov.rows.push(mk('m1', { matchedUserId: 'u1' })); await a.call(D, { userId: 'u1', amount: 5000, ...body }); await tick(); const txt = a.m('m1').chargeError;
+    sharedDown = false; a.ledger._reset(async () => shared); await b.ledger.markCharged('b.com', ['m:hgcash:m1'], {}); await a.F._sharedSyncTick();
+    t('C7: dudosa con la base caída (' + n + ') ⇒ SIN CONFIRMAR y el ciclo no la cierra', txt === 'SIN CONFIRMAR: verificar en la plataforma' && a.m('m1').matchStatus === 'pending' && a.m('m1').sharedTakenBy === 'b.com', a.m('m1')); }
+  [a, b] = pair('block'); b.cfg.sharedLedger = { mode: 'warn' }; a.plat = async () => CORTE; a.mov.rows.push(mk('m1', { matchedUserId: 'u1' })); await a.call(D, { userId: 'u1', amount: 5000 }); await b.load(mk('m1'), null); await b.F._sharedSyncTick(); a.plat = async () => ({ success: true, data: {} }); r = await a.call(D, { userId: 'u1', amount: 5000 });
+  t('C7: dudosa CON reclamo y otra app (en aviso) la cargó ⇒ 409 con la duda, no se cierra callada', r.code === 409 && /SIN CONFIRMAR/.test(r.j.error) && a.m('m1').matchStatus === 'pending', [r, a.m('m1')]);
+  [a] = pair('block'); sharedDown = true; a.plat = async () => RECHAZO; a.mov.rows.push(mk('m1')); await a.call(D, { userId: 'u1', amount: 5000, movementId: 'm1' }); t('C7: rechazada con la base caída ⇒ sin esa marca', a.m('m1').matchStatus === 'pending' && !a.m('m1').chargeError); sharedDown = false;
+  [a] = pair('block'); a.flags.sharedLedger = false; a.plat = async () => CORTE; a.mov.rows.push(mk('m1')); await a.call(D, { userId: 'u1', amount: 5000, movementId: 'm1' }); t('C7: apagado no escribe nada', a.m('m1').matchStatus === 'pending' && !('chargeError' in a.m('m1')));
+  // C8
+  for (const [was, want] of [['tomada (sin terminar) en b.com', null], ['tomada (sin terminar) en b.com · intento de acá SIN CONFIRMAR: verificar en la plataforma', 'SIN CONFIRMAR: verificar en la plataforma'], ['posible duplicado', 'posible duplicado']]) {
+    [a] = pair('block'); a.mov.rows.push(mk('m1', { matchedUserId: 'u1', chargeError: was })); await a.call(D, { userId: 'u1', amount: 5000 }); await tick(); t('C8: carga a mano correcta con "' + was.slice(0, 40) + '" ⇒ ' + want, a.m('m1').matchStatus === 'manual_charged' && a.m('m1').chargeError === want, a.m('m1')); }
+  const RL = 'POST /api/admin/shared-ledger/release';
+  [a, b] = pair('block'); b.mov.rows.push(mk('m1', { chargeError: 'tomada (sin terminar) en a.com' })); r = await b.call(RL, { movementId: 'm1' }); t('C8: Soltar sin reclamo ⇒ limpia el texto y lo dice', r.j.released === 0 && r.j.gone === true && b.m('m1').chargeError === null, r);
+  b.m('m1').chargeError = 'tomada (sin terminar) en a.com'; await a.ledger.claim('a.com', ['m:hgcash:m1'], {}); r = await b.call(RL, { movementId: 'm1' }); t('C8: …reciente ⇒ ni suelta ni limpia', r.j.released === 0 && r.j.gone === false && r.j.charged === false && /^tomada/.test(b.m('m1').chargeError), r);
+  await a.ledger.markCharged('a.com', ['m:hgcash:m1'], {}); r = await b.call(RL, { movementId: 'm1' }); t('C8: …ya cargada ⇒ lo dice', r.j.charged === true && r.j.gone === false, r);
+  { const adm = fs.readFileSync(path.join(root, 'public/adminprivado2026/admin.js'), 'utf8'); t('C8: panel: el botón de forzar no dice "2 transferencias" si el motivo es la base caída, y Soltar distingue los casos', /j\.reason === 'shared_unavailable' \? '⚠️ Forzar \(ya lo verifiqué\)'/.test(adm) && /j\.gone \?/.test(adm) && /j\.charged \?/.test(adm)); }
 
   // ── panel ──
   [a, b] = pair(); for (const rt of ['POST /api/admin/shared-ledger', 'GET /api/admin/shared-ledger', 'POST /api/admin/shared-ledger/release', 'POST /api/admin/shared-ledger/remove-app']) { r = await a.call(rt, { mode: 'block' }, 'depositor'); t('solo el admin general: ' + rt, r.code === 403); }

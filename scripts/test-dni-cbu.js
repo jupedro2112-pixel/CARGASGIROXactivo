@@ -11,7 +11,7 @@
  * (e) versiones de los SW de este repo (panel v78, PWA v138). Agregado en la auditoría de la réplica: pedido con documentos como UN
  * pedido coherente + rescate del primer objeto + ancla faltante, lista blanca de `rawText`, defensa `autoOk` y la lista por rol.
  * #246 (réplica del #244 de AUTOREEMBOLSOSjygactivo, sección 11): hasta 3 cuentas especiales con tope y rotación. Adaptado: sin
- * PEPEPAY acá (el enganche `_ppOurCbuSet` se reemplaza por un chequeo de que no existe) y panel v81.
+ * PEPEPAY acá (el enganche `_ppOurCbuSet` se reemplaza por un chequeo de que no existe) y panel v82.
  */
 'use strict';
 const fs = require('fs'), path = require('path');
@@ -1206,7 +1206,7 @@ const CBU_SP = mkCbu('2850590', '9409418135201'), CBU_ALL = mkCbu('0170099', '22
     const bfm = await runBf(mut(admBlock, "if (failed) { if (st)", "if (false) { if (st)"));
     t('mutación (#242d panel): sin ese corte el "Listo" tapa el error → se nota', bfm.toasts.some((x) => /^Listo/.test(x[0])));
   }
-  t('panel: versión del SW del panel v81 (#251)', /CACHE_VERSION = 'v81'/.test(read('public/admin-sw.js')));
+  t('panel: versión del SW del panel v82 (#251b)', /CACHE_VERSION = 'v82'/.test(read('public/admin-sw.js')));
   t('PWA: no se tocó (sigue en v138 y no conoce el DNI ni el modo)', /CACHE_VERSION = 'v138'/.test(read('public/firebase-messaging-sw.js')) && !/dniCbu|cbuMode|cbuSpecial/.test(read('public/js/ui.js') + read('public/js/app.js') + read('public/index.html')));
   // ===== #245 — la tarjeta y la llave viven en 🏛️ Bancos — Configuración (no en COMANDOS)
   {
