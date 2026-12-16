@@ -269,7 +269,11 @@ const tick = () => new Promise((r) => setTimeout(r, 15));
   // C6
   [a, b] = pair('block'); await a.ledger.markCharged('a.com', ['m:hgcash:m1'], { username: 'ana' }); b.mov.rows.push(mk('m1', { matchedUserId: 'u1', chargeAttempts: 1, chargeError: 'algo raro' })); await b.F._sharedSyncTick();
   t('C6: el ciclo no cierra una con un intento propio sin resolver', b.m('m1').matchStatus === 'pending' && b.m('m1').sharedTakenBy === 'a.com', b.m('m1'));
-  t('C6: …y la consulta del ciclo trae chargeAttempts', /select\('movementId provider coelsaCode matchStatus chargeError chargeAttempts'\)/.test(srv));
+  t('C6: …y la consulta del ciclo trae chargeAttempts', /select\('movementId provider coelsaCode matchStatus chargeError chargeAttempts /.test(srv));
+  await b.F._sharedSyncTick(); t('#251c: el ciclo avisa UNA vez la posible carga doble (chat + Telegram)', notesOf(b, /POSIBLE CARGA DOBLE/) === 1 && b.tg.length === 1 && /SIN CONFIRMAR/.test(b.tg[0]), [b.notes, b.tg]);
+  { const [x, y] = pair(); await x.ledger.markCharged('a.com', ['m:hgcash:m1'], {}); y.mov.rows.push(mk('m1', { chargeAttempts: 1, matchStatus: 'no_match' })); await y.F._sharedSyncTick(); t('#251c: …sin cliente vinculado sale por Telegram', y.tg.length === 1 && notesOf(y, /POSIBLE/) === 0, y.tg); }
+  { const [x] = pair('block'); x.mov.rows.push(mk('m1', { matchedUserId: 'u1', createdAt: new Date(Date.now() - 60000) })); x.plat = async () => { x.mov.rows.push(mk('m2', { coelsaCode: 'A'.repeat(20) + '2', matchedUserId: 'u1', createdAt: new Date() })); return { success: true, data: {} }; };
+    await x.call(D, { userId: 'u1', amount: 5000 }); await new Promise((z) => setTimeout(z, 30)); t('#251c: si entra otra igual mientras se paga, se consume la RECLAMADA', x.paid.length === 1 && x.m('m1').matchStatus === 'manual_charged' && x.m('m2').matchStatus === 'pending', x.mov.rows); }
   r = await b.call(D, { userId: 'u1', amount: 5000 }); t('C6: a mano ⇒ 409 que avisa la duda, sin cerrarla', r.code === 409 && r.j.canForce && /SIN CONFIRMAR/.test(r.j.error) && b.m('m1').matchStatus === 'pending' && b.paid.length === 0, [r, b.m('m1')]);
   r = await b.call(D, { userId: 'u1', amount: 5000, sharedForce: true }); t('C6: forzada ⇒ carga y la cierra conservando la duda, con nota', b.paid.length === 1 && b.m('m1').matchStatus === 'duplicate' && /ya cargada en a\.com.*SIN CONFIRMAR/.test(b.m('m1').chargeError) && notesOf(b, /POSIBLE CARGA DOBLE/) === 1, [r, b.m('m1')]);
   r = await b.call(D, { userId: 'u1', amount: 5000 }); t('C6: …y no repite el 409 para siempre', r.code === 200, r);

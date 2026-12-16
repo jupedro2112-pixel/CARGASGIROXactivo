@@ -8,6 +8,12 @@
 
 ## Sesión 2026-12-16
 
+### 251c. 🔗 Registro compartido: segunda auditoría (aprobada: apagado, aviso y, tras unos días en aviso, frenar)
+
+Con la llave apagada, 2.500 cargas al azar dieron igual que antes del registro. Detalles corregidos después: el ciclo avisa una vez (chat y
+Telegram) si otra app cargó algo que acá quedó en duda; la carga a mano consume EXACTAMENTE la transferencia reclamada; el mismo comprobante
+mandado dos veces cuenta como uno; "Soltar" solo libera reclamos de OTRAS apps.
+
 ### 251b. 🔗 Registro compartido: correcciones de la auditoría independiente (sigue APAGADO; apagado, todo igual)
 - **Forzar con dos transferencias iguales:** la segunda se consumía sin mirar el registro. Ahora cada una se reclama y las tomadas se saltean.
 - **Carga a mano ANTES del aviso del banco:** con UN solo comprobante de ese monto y COELSA queda anotada como cargada (no si se forzó).
