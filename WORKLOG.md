@@ -8,6 +8,23 @@
 
 ## Sesión 2026-12-16
 
+### 249. 💸 Reembolsos — la pantalla mostraba $0 a los que más juegan y el cobro podía fallar a repetición — réplica #278 de BUFFALOGIROX
+**Causa (medida en BUFFALOGIROX, mismo código acá):** la pantalla `/api/refunds/status` pide diario + semanal + mes anterior en cada
+apertura; para los jugadores grandes el mes entero tarda más de 20 s ⇒ "mensual $0". Y el reclamo (`fresh`, con reintentos) podía
+responder "probá en unos minutos" a repetición o pasarse del corte de 60 s de nginx (el cliente veía error y la plata entraba igual).
+**Arreglo (sin riesgo de plata):**
+- `getPlayerStats(..., { staleOk:true })` (solo la PANTALLA): con una lectura buena guardada (`_statsLastGood`, en memoria, sin
+  vencimiento, tope 20.000 claves) contesta AL INSTANTE (períodos cerrados); si tiene más de 10 min la refresca de fondo (50 s, un
+  intento, uno por clave; si falla, no reintenta antes de 3 min). Sin lectura guardada: UNA lectura larga de fondo por clave
+  (`_statsLongReads`, 50 s); la pantalla espera ~18 s y si no llegó contesta `code:'pending'` mientras la lectura sigue y deja el
+  valor guardado. **Una lectura vieja NUNCA llega a un pago:** con `fresh` se ignora `staleOk` y ningún reclamo lo pasa.
+- Reclamos diario / semanal / mensual: `{ fresh:true, retryable:false, timeoutMs:_REFUND_CLAIM_STATS_TIMEOUT_MS, maxQueueWaitMs:5000 }`
+  — UN intento de 35 s (env `REFUND_CLAIM_STATS_TIMEOUT_MS`, 5–40 s) con ≤ 5 s de cola (`maxQueueWaitMs`, nuevo en `_request` →
+  `_acquireSlot(laneKey, maxWaitMs)`): lectura + crédito antes de los 60 s de nginx. **No subirlo sin subir antes el corte de nginx / ALB.**
+- `getPlayerStats` pasa además `timeoutMs` y `retryable` a `_request`.
+- Diferencias con el origen: ninguna (el código de `giroxService.js` y de las rutas de reembolsos era idéntico; el parche entró tal cual).
+- Test: `node scripts/test-refund-slow.js` (12 OK).
+
 ### 248. 👑 Niveles VIP — el progreso quedaba CONGELADO (lectura parcial del batch de stats) — réplica #277 de BUFFALOGIROX
 **Causa (medida en BUFFALOGIROX, mismo código acá):** el tick VIP (cada 30 min) pide el apostado del mes en tandas de 100;
 `getPlayersStatsBatch` arma un request por KEY (master + uno por publicista) y **si un grupo fallaba, devolvía fallo para toda la
