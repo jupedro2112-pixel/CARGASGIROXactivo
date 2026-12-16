@@ -868,6 +868,17 @@ decidiendo solo `lastTouchCampaign`, que se escribe únicamente con fbc válido.
   PRIMERO (`girox.syncUserToPlatform`); guarda atribución, fbc/fbp, registrationIp.
   Crea ChatStatus solo el flujo público (los usuarios creados por admin/publisher NO —
   evita chats vacíos).
+- **Alta pública = nunca vincular (#250, réplica #279c de BUFFALOGIROX):** si
+  `syncUserToPlatform` devuelve `alreadyExists` (el jugador ya existe en 1girox y no
+  está en la base), `register` / `register-quick` responden 400 "Ese nombre de usuario
+  ya está en uso. Elegí otro." y `landing/signup` (rama master) 409 "No pudimos crear tu
+  cuenta con ese nombre. Probá de nuevo." (username con sufijo al azar), SIN crear nada
+  local. Antes se VINCULABA con la clave del que se registraba ⇒ cualquiera con un SMS
+  propio se quedaba con la cuenta y el saldo de un jugador que nunca entró a la app. La
+  rama de landing con key de publicista ya rechazaba (`createUserAsPublisher` da
+  `success:false`). Siguen vinculando: el login (después de `validateCredentials`),
+  las altas del panel / publisher-admin y la auto-reparación del SSO (autenticados).
+  Test: `node scripts/test-signup-no-link.js`.
 - **Cambio de clave** (`POST /api/auth/change-password` y `/pending` para el modo
   temporal sin SMS): el cartel obligatorio del primer ingreso (`mustChangePassword`)
   y el de Configuración van por acá. Con `closeAllSessions` sube `tokenVersion`

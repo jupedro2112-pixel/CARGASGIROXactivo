@@ -314,6 +314,11 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   `syncUserToPlatform` devuelve `code:'username_taken_foreign'` y TODAS las altas
   rebotan sin dejar cuenta local (una cuenta así "vinculada" es inoperable para
   siempre: username nuevo).
+- **Alta pública = nunca vincular (#250, réplica #279c de BUFFALOGIROX; robo de cuentas con plata real):** `/api/auth/register`,
+  `/api/auth/register-quick` (cerrado con 410) y `/api/landing/signup` RECHAZAN si 1girox dice que el jugador ya existe
+  (`alreadyExists`): 400 "Ese nombre de usuario ya está en uso" (landing: 409), ANTES de crear User / ChatStatus / ReferralEvent.
+  El alta pública no prueba la clave del jugador. Un jugador que ya existe entra por el login (valida su clave en 1girox) o lo
+  vincula un cajero desde el panel. Toda alta pública NUEVA hace lo mismo. Test: `node scripts/test-signup-no-link.js`.
 - **Roles:** `user`, `admin` (todo), `depositor` (solo cargas), `withdrawer` (solo
   retiros), `publisher_admin` (solo crea usuarios de su publicista — lockdown via
   `PUBLISHER_ADMIN_ALLOWED_PATHS`).

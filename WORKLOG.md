@@ -8,6 +8,20 @@
 
 ## Sesión 2026-12-16
 
+### 250. 🔒 Registro público — ya no se queda con un jugador de 1girox que existe (robo de cuentas) — réplica #279c de BUFFALOGIROX
+**Causa:** el alta pública llama a `girox.syncUserToPlatform`; si el username YA existía en 1girox (y no en la base) devolvía
+`success + alreadyExists` y la ruta creaba la cuenta local VINCULADA con la clave del que se registraba, sin probar la del jugador
+real. Cualquiera con un SMS propio podía quedarse con un jugador que nunca usó la app y retirarle el saldo.
+**Arreglo (solo rutas públicas, sin tocar plata ni clientes de la plataforma):**
+- `POST /api/auth/register` y `POST /api/auth/register-quick` (cerrado con 410; por si se reabre): `alreadyExists` ⇒ 400 "Ese nombre
+  de usuario ya está en uso. Elegí otro." antes de crear User / ChatStatus / ReferralEvent; `giroxSyncStatus` queda `'synced'`.
+- `POST /api/landing/signup` (rama master): `alreadyExists` ⇒ 409 "No pudimos crear tu cuenta con ese nombre. Probá de nuevo." (el
+  username lleva sufijo al azar). La rama con key de publicista ya rechazaba (`createUserAsPublisher` da `success:false`).
+- **Sin cambios a propósito:** login (vincula después de `validateCredentials`), `POST /api/users`, `POST /api/admin/users`, alta del
+  publisher-admin, `sync-jugaygana` del panel y la auto-reparación del SSO (todos autenticados / de staff).
+- Diferencias con el origen: acá no hay equipos (una sola key master + keys de publicista).
+- Test: `node scripts/test-signup-no-link.js` (22 OK). `test-sorteos-server.js` ya fallaba antes (B3, ajeno).
+
 ### 249. 💸 Reembolsos — la pantalla mostraba $0 a los que más juegan y el cobro podía fallar a repetición — réplica #278 de BUFFALOGIROX
 **Causa (medida en BUFFALOGIROX, mismo código acá):** la pantalla `/api/refunds/status` pide diario + semanal + mes anterior en cada
 apertura; para los jugadores grandes el mes entero tarda más de 20 s ⇒ "mensual $0". Y el reclamo (`fresh`, con reintentos) podía
