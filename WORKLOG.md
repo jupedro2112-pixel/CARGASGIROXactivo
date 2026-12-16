@@ -4,7 +4,24 @@
 > commit por commit está en `git log --oneline`. Esto captura decisiones, umbrales de
 > negocio y pendientes que NO se ven leyendo el código.
 >
-> **Última actualización: 2026-12-15**
+> **Última actualización: 2026-12-16**
+
+## Sesión 2026-12-16
+
+### 248. 👑 Niveles VIP — el progreso quedaba CONGELADO (lectura parcial del batch de stats) — réplica #277 de BUFFALOGIROX
+**Causa (medida en BUFFALOGIROX, mismo código acá):** el tick VIP (cada 30 min) pide el apostado del mes en tandas de 100;
+`getPlayersStatsBatch` arma un request por KEY (master + uno por publicista) y **si un grupo fallaba, devolvía fallo para toda la
+tanda**. Las lecturas con key de PUBLICISTA se cortan a los 20 s muy seguido ⇒ casi nadie se actualizaba (un cliente con 🥉 Bronce
+en 99% dos semanas).
+**Arreglo (opt-in, solo VIP):**
+- `getPlayersStatsBatch(..., { partial:true, timeoutMs })`: sigue con los otros grupos y devuelve `players` de los que contestaron
+  + `failed` / `partial:true`; si NINGÚN grupo contestó, fallo común. Sin `partial` el contrato es el de siempre (reembolsos,
+  sorteos, referidos, etc.: "falla un grupo ⇒ sin datos ⇒ no se paga de más").
+- `_request` acepta `timeoutMs` (por defecto `GIROX_TIMEOUT_MS`, 20 s). El VIP usa 35 s (`VIP_STATS_TIMEOUT_MS`) y SIN reintentos
+  (`retryable:false`: el próximo tick es el reintento; con reintentos un tick podía durar horas).
+- `vipLevelService` (`_statsOpts()`): mes corriente y meses pasados con lectura parcial; lo cortado se reintenta en el próximo tick /
+  sweep (un mes pasado cortado no queda `closed`). Escribir parcial es seguro: buckets con `$set` por usuario y acumulado con `$max`.
+- Test nuevo: `node scripts/test-vip-partial.js` (7 OK).
 
 ## Sesión 2026-12-15
 
