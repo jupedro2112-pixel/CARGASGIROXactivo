@@ -2318,6 +2318,9 @@ Un camino nuevo que cambie la cuenta en uso a mano tiene que llamar a `_bankSwit
 
 ### 10.7 Registro compartido entre apps (#251 — réplica del #251 de AUTOREEMBOLSOSjygactivo) — APAGADO de fábrica
 
+**👥 Lista de repetidos (solo lectura):** `sharedLedger.event()` copia a `repeats` (TTL 180 días) los avisos de `REPEAT_KINDS`; `repeats()` los junta con
+`events` y `groupRepeats` une cuentas por comprobante. Ruta `GET /api/admin/shared-ledger/repeats`. No bloquea ni marca a nadie.
+
 `src/services/sharedLedger.js` (copia byte a byte del origen: es el PROTOCOLO común entre apps; ninguna función tira, contesta `{unavailable}`) +
 bloque `// ===== #251 REGISTRO COMPARTIDO` … `fin` de `server.js` (antes de la bandeja del banco). Segunda conexión de mongoose, perezosa,
 `BANK_SHARED_URI` (se lee después de cargar los secrets; nunca en un log ni en el panel).
